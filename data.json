@@ -1,0 +1,18 @@
+{
+  "schedule": [],
+  "goals": [],
+  "alarms": [],
+  "events": [],
+  "habits": [],
+  "diary": [],
+  "theme": "dark",
+  "water": [],
+  "sleep": [],
+  "books": [],
+  "balance": {},
+  "achievements": [],
+  "gratitude": [],
+  "openai_key": "",
+  "chat_history": [],
+  "coach_model": "gpt-4o-mini"
+}
