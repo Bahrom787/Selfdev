@@ -1,6 +1,7 @@
 import flet as ft
 from storage import load, save
 from datetime import datetime
+from ui import update_if_mounted
 
 class SchedulePage(ft.Column):
     def __init__(self):
@@ -36,19 +37,31 @@ class SchedulePage(ft.Column):
                     ft.IconButton(ft.Icons.DELETE, on_click=lambda e, idx=i: self.delete(idx)),
                 ])
             )
-        if getattr(self, "_page", None):
-            self.update()
+        update_if_mounted(self)
 
     def add(self, e):
-        if not self.task_field.value: return
+        task = (self.task_field.value or "").strip()
+        date_value = (self.date_field.value or "").strip()
+        if not task:
+            self.task_field.error_text = "Введите задачу"
+            update_if_mounted(self)
+            return
+        try:
+            datetime.strptime(date_value, "%Y-%m-%d")
+        except ValueError:
+            self.date_field.error_text = "Формат YYYY-MM-DD"
+            update_if_mounted(self)
+            return
         data = load()
         data["schedule"].append({
-            "text": self.task_field.value,
-            "date": self.date_field.value,
+            "text": task,
+            "date": date_value,
             "done": False
         })
         save(data)
         self.task_field.value = ""
+        self.task_field.error_text = None
+        self.date_field.error_text = None
         self.refresh()
 
     def toggle(self, i, val):

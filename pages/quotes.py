@@ -1,5 +1,6 @@
 import flet as ft
 import random
+from ui import update_if_mounted
 
 QUOTES = [
     ("«Путь в тысячу ли начинается с первого шага.»", "Лао-цзы"),
@@ -25,5 +26,4 @@ class QuotesPage(ft.Column):
         q, a = random.choice(QUOTES)
         self.quote_text.value = q
         self.author.value = f"— {a}"
-        if getattr(self, "_page", None):
-            self.update()
+        update_if_mounted(self)

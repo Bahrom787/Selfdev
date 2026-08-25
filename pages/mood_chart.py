@@ -1,6 +1,7 @@
 import flet as ft
 from storage import load
 from datetime import datetime, timedelta
+from ui import update_if_mounted
 
 MOOD_SCORE = {"😔": 1, "😕": 2, "😐": 3, "🙂": 4, "😊": 5, "🤩": 6}
 
@@ -52,8 +53,7 @@ class MoodChartPage(ft.Column):
             self._stat("Лучший", f"{best:.1f}", ft.Colors.GREEN),
             self._stat("Худший", f"{worst:.1f}", ft.Colors.RED),
         ]
-        if getattr(self, "_page", None):
-            self.update()
+        update_if_mounted(self)
 
     def _stat(self, label, value, color):
         return ft.Container(

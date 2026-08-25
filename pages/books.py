@@ -1,5 +1,6 @@
 import flet as ft
 from storage import load, save
+from ui import update_if_mounted
 
 STATUSES = {"📖 Читаю": ft.Colors.TEAL, "✅ Прочитано": ft.Colors.GREEN, "📋 В планах": ft.Colors.GREY}
 
@@ -36,24 +37,23 @@ class BooksPage(ft.Column):
                         ft.PopupMenuButton(
                             content=ft.Icon(ft.Icons.MORE_VERT),
                             items=[
-                                ft.PopupMenuItem(text="📖 Читаю", on_click=lambda e, idx=i: self.set_status(idx, "📖 Читаю")),
-                                ft.PopupMenuItem(text="✅ Прочитано", on_click=lambda e, idx=i: self.set_status(idx, "✅ Прочитано")),
-                                ft.PopupMenuItem(text="📋 В планах", on_click=lambda e, idx=i: self.set_status(idx, "📋 В планах")),
-                                ft.PopupMenuItem(text="🗑 Удалить", on_click=lambda e, idx=i: self.delete(idx)),
+                                ft.PopupMenuItem("📖 Читаю", on_click=lambda e, idx=i: self.set_status(idx, "📖 Читаю")),
+                                ft.PopupMenuItem("✅ Прочитано", on_click=lambda e, idx=i: self.set_status(idx, "✅ Прочитано")),
+                                ft.PopupMenuItem("📋 В планах", on_click=lambda e, idx=i: self.set_status(idx, "📋 В планах")),
+                                ft.PopupMenuItem("🗑 Удалить", on_click=lambda e, idx=i: self.delete(idx)),
                             ]
                         ),
                     ]),
                     ft.Container(
                         content=ft.Text(status, size=12, color=ft.Colors.WHITE),
-                        padding=ft.padding.symmetric(4, 10), border_radius=12,
+                        padding=ft.Padding(4, 10, 4, 10), border_radius=12,
                         bgcolor=color,
                     ),
                 ], spacing=8),
                 padding=16, border_radius=16,
                 bgcolor=ft.Colors.with_opacity(0.04, ft.Colors.BLACK),
             ))
-        if getattr(self, "_page", None):
-            self.update()
+        update_if_mounted(self)
 
     def add(self, e):
         if not self.title_f.value: return

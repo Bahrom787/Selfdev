@@ -1,6 +1,7 @@
 import flet as ft
 from storage import load, save
 from datetime import datetime
+from ui import update_if_mounted
 
 MOODS = ["😔", "😕", "😐", "🙂", "😊", "🤩"]
 
@@ -44,8 +45,7 @@ class DiaryPage(ft.Column):
 
     def set_mood(self, idx):
         self.mood_idx.value = MOODS[idx]
-        if getattr(self, "_page", None):
-            self.update()
+        update_if_mounted(self)
 
     def save_entry(self, e):
         if not self.text_field.value.strip(): return
@@ -69,11 +69,11 @@ class DiaryPage(ft.Column):
             tags_row = ft.Row([
                 ft.Container(
                     content=ft.Text(t, size=11),
-                    padding=ft.padding.symmetric(4, 10),
+                    padding=ft.Padding(4, 10, 4, 10),
                     border_radius=12,
                     bgcolor=ft.Colors.with_opacity(0.15, ft.Colors.TEAL),
                 ) for t in entry.get("tags", [])
-            ], wrap=ft.WrapAlignment.START, spacing=4)
+            ], wrap=True, spacing=4)
             self.entries.controls.append(ft.Container(
                 content=ft.Column([
                     ft.Row([
@@ -90,8 +90,7 @@ class DiaryPage(ft.Column):
                 padding=16, border_radius=16,
                 bgcolor=ft.Colors.with_opacity(0.04, ft.Colors.BLACK),
             ))
-        if getattr(self, "_page", None):
-            self.update()
+        update_if_mounted(self)
 
     def delete(self, i):
         data = load()

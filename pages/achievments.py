@@ -1,6 +1,7 @@
 import flet as ft
 from storage import load, save
 from datetime import datetime
+from ui import update_if_mounted
 
 ACHIEVEMENTS = [
     ("first_diary", "📝 Первая запись", "Создай запись в дневнике", lambda d: len(d["diary"]) >= 1),
@@ -14,7 +15,7 @@ ACHIEVEMENTS = [
      lambda d: len(d["balance"]) >= 8),
     ("sleep_7", "🛌 Здоровый сон", "Спи 7+ часов",
      lambda d: any(s["hours"] >= 7 for s in d["sleep"])),
-    ("zen", "🧘 Дзен", "Заверши дыхательную сессию", lambda d: True),  # упрощённо
+    ("zen", "🧘 Дзен", "Заверши дыхательную сессию", lambda d: d.get("breathing_sessions", 0) >= 1),
 ]
 
 def check_and_unlock(page):
@@ -60,5 +61,4 @@ class AchievementsPage(ft.Column):
                 bgcolor=ft.Colors.with_opacity(0.15 if is_unlocked else 0.04,
                                                ft.Colors.AMBER if is_unlocked else ft.Colors.GREY),
             ))
-        if getattr(self, "_page", None):
-            self.update()
+        update_if_mounted(self)

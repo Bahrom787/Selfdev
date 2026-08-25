@@ -77,31 +77,34 @@ def ask_coach(user_message: str, history: list) -> tuple[str, str]:
     Возвращает (ответ, ошибка). Если ошибка — ответ пустой.
     """
     data = load()
-    key = data.get("openai_key", "").strip()
+    key = data.get("openai_key", "").strip() or os.getenv("OPENAI_API_KEY", "").strip()
     if not key:
-        return "", "❌ Не указан API-ключ OpenAI. Открой настройки коуча и введи ключ."
+        return "", "❌ Не указан API-ключ OpenAI. Открой настройки коуча и введи ключ или задай OPENAI_API_KEY."
 
-    model = data.get("coach_model", "gpt-4o-mini")
+    model = data.get("coach_model", "gpt-5.6-luna")
     client = OpenAI(api_key=key)
 
     context = build_user_context()
 
-    messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "system", "content": context},
-    ]
-    # Последние 10 сообщений истории
-    for m in history[-10:]:
-        messages.append({"role": m["role"], "content": m["content"]})
-    messages.append({"role": "user", "content": user_message})
+    history_text = "\n".join(
+        f"{'Пользователь' if m['role'] == 'user' else 'Коуч'}: {m['content']}"
+        for m in history[-10:]
+    ) or "пока нет"
+    prompt = f"""{context}
+
+ИСТОРИЯ ДИАЛОГА:
+{history_text}
+
+СООБЩЕНИЕ ПОЛЬЗОВАТЕЛЯ:
+{user_message}"""
 
     try:
-        resp = client.chat.completions.create(
+        resp = client.responses.create(
             model=model,
-            messages=messages,
-            temperature=0.7,
-            max_tokens=600,
+            instructions=SYSTEM_PROMPT,
+            input=prompt,
+            max_output_tokens=600,
         )
-        return resp.choices[0].message.content.strip(), ""
+        return resp.output_text.strip(), ""
     except Exception as e:
         return "", f"⚠️ Ошибка: {e}"

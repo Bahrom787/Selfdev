@@ -1,6 +1,7 @@
 import flet as ft
 from storage import load, save
 from datetime import datetime, timedelta
+from ui import update_if_mounted
 
 class HabitsPage(ft.Column):
     def __init__(self):
@@ -22,7 +23,7 @@ class HabitsPage(ft.Column):
         today = datetime.now().date()
         for i, h in enumerate(data["habits"]):
             # Сетка последних 30 дней
-            grid = ft.Row(spacing=3, wrap=ft.WrapAlignment.START)
+            grid = ft.Row(spacing=3, wrap=True)
             for d in range(29, -1, -1):
                 day = (today - timedelta(days=d)).isoformat()
                 done = h["days"].get(day, False)
@@ -37,7 +38,7 @@ class HabitsPage(ft.Column):
                         ft.Text(h["name"], size=18, weight=ft.FontWeight.W_500, expand=True),
                         ft.Container(
                             content=ft.Text(f"🔥 {h['streak']}", size=14, weight=ft.FontWeight.BOLD),
-                            padding=ft.padding.symmetric(6, 12),
+                            padding=ft.Padding(6, 12, 6, 12),
                             border_radius=20,
                             bgcolor=ft.Colors.with_opacity(0.15, ft.Colors.AMBER),
                         ),
@@ -53,8 +54,7 @@ class HabitsPage(ft.Column):
                 padding=16, border_radius=16,
                 bgcolor=ft.Colors.with_opacity(0.04, ft.Colors.BLACK if load()["theme"]=="light" else ft.Colors.WHITE),
             ))
-        if getattr(self, "_page", None):
-            self.update()
+        update_if_mounted(self)
 
     def add(self, e):
         if not self.name_field.value: return

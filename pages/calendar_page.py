@@ -1,5 +1,6 @@
 import flet as ft
 from datetime import datetime
+from ui import open_overlay, update_if_mounted
 
 class CalendarPage(ft.Column):
     def __init__(self):
@@ -13,7 +14,7 @@ class CalendarPage(ft.Column):
         ]
 
     def open_date_picker(self, e):
-        self.page.open(self.date_picker)
+        open_overlay(self.page, self.date_picker)
 
     def _date_changed(self, e):
         if self.date_picker.value:
@@ -21,5 +22,4 @@ class CalendarPage(ft.Column):
 
     def show_date(self, date_str):
         self.info.value = f"Выбрано: {date_str}"
-        if getattr(self, "_page", None):
-            self.update()
+        update_if_mounted(self)

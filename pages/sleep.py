@@ -1,6 +1,7 @@
 import flet as ft
 from storage import load, save
 from datetime import datetime
+from ui import update_if_mounted
 
 class SleepPage(ft.Column):
     def __init__(self):
@@ -50,8 +51,7 @@ class SleepPage(ft.Column):
                     ft.Text(f"{s['hours']} ч", size=14, weight=ft.FontWeight.BOLD, color=color, width=50),
                     ft.Text(stars, size=14),
                 ]),
-                padding=ft.padding.symmetric(10, 14), border_radius=12,
+                padding=ft.Padding(10, 14, 10, 14), border_radius=12,
                 bgcolor=ft.Colors.with_opacity(0.04, ft.Colors.BLACK),
             ))
-        if getattr(self, "_page", None):
-            self.update()
+        update_if_mounted(self)

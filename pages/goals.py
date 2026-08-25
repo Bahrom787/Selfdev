@@ -1,5 +1,6 @@
 import flet as ft
 from storage import load, save
+from ui import update_if_mounted
 
 class GoalsPage(ft.Column):
     def __init__(self):
@@ -27,8 +28,7 @@ class GoalsPage(ft.Column):
                 ]),
                 padding=10, border=ft.Border.all(1, ft.Colors.GREY), border_radius=8
             ))
-        if getattr(self, "_page", None):
-            self.update()
+        update_if_mounted(self)
 
     def add(self, e):
         if not self.goal_field.value: return

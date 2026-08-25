@@ -1,6 +1,7 @@
 import flet as ft
 from storage import load, save
 from datetime import datetime
+from ui import update_if_mounted
 
 GOAL = 8  # стаканов в день
 
@@ -32,7 +33,7 @@ class WaterPage(ft.Column):
         self.controls = [
             ft.Text("Вода 💧", size=28, weight=ft.FontWeight.BOLD),
             ft.Text(f"{count} / {GOAL} стаканов", size=18, weight=ft.FontWeight.W_500),
-            ft.ProgressRing(width=180, height=180, stroke_width=14, value=count/GOAL),
+            ft.ProgressRing(width=180, height=180, stroke_width=14, value=min(count, GOAL)/GOAL),
             glasses,
             ft.Row([
                 ft.ElevatedButton("+ 1 стакан", on_click=self.add, icon=ft.Icons.ADD),
@@ -40,8 +41,7 @@ class WaterPage(ft.Column):
             ], spacing=8),
             ft.Text("💡 Пей воду равномерно в течение дня", size=13, color=ft.Colors.GREY, text_align=ft.TextAlign.CENTER),
         ]
-        if getattr(self, "_page", None):
-            self.update()
+        update_if_mounted(self)
 
     def add(self, e):
         data = load()

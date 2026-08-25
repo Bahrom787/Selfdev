@@ -7,3 +7,5 @@ env/
 .env.*
 !.env.example
 *.log
+data.json
+data.json.tmp

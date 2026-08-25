@@ -2,6 +2,7 @@ import flet as ft
 from storage import load, save
 from ai.coach import ask_coach
 from datetime import datetime
+from ui import update_if_mounted
 
 QUICK_ACTIONS = [
     ("🔍 Анализ недели", "Проанализируй мою неделю: привычки, сон, настроение. Что получилось, а что нет? Дай 3 конкретных совета на следующую неделю."),
@@ -73,8 +74,7 @@ class AICoachPage(ft.Column):
         else:
             for m in data["chat_history"][-20:]:
                 self.chat.controls.append(self._bubble(m["role"], m["content"], m.get("timestamp", "")))
-        if getattr(self, "_page", None):
-            self.update()
+        update_if_mounted(self)
 
     def _bubble(self, role, text, ts):
         is_user = role == "user"
@@ -106,8 +106,7 @@ class AICoachPage(ft.Column):
         save(data)
         self.input.value = ""
         self.loading.visible = True
-        if getattr(self, "_page", None):
-            self.update()
+        update_if_mounted(self)
 
         # Запрос к AI в отдельном потоке, чтобы не блокировать UI
         import threading
@@ -146,11 +145,11 @@ class AICoachPage(ft.Column):
         )
         model_dd = ft.Dropdown(
             label="Модель",
-            value=data.get("coach_model", "gpt-4o-mini"),
+            value=data.get("coach_model", "gpt-5.6-luna"),
             options=[
-                ft.dropdown.Option("gpt-4o-mini", "GPT-4o mini (быстро и дёшево)"),
-                ft.dropdown.Option("gpt-4o", "GPT-4o (умнее, дороже)"),
-                ft.dropdown.Option("gpt-3.5-turbo", "GPT-3.5 Turbo (самый дешёвый)"),
+                ft.dropdown.Option("gpt-5.6-luna", "GPT-5.6 Luna (дешевле)"),
+                ft.dropdown.Option("gpt-5.6-terra", "GPT-5.6 Terra (баланс)"),
+                ft.dropdown.Option("gpt-5.6-sol", "GPT-5.6 Sol (сильнее)"),
             ],
             border_radius=12,
         )

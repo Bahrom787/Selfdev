@@ -1,5 +1,7 @@
 import flet as ft
 import threading, time
+from storage import load, save
+from ui import update_if_mounted
 
 class BreathingPage(ft.Column):
     def __init__(self):
@@ -10,6 +12,7 @@ class BreathingPage(ft.Column):
         self.label = ft.Text("Нажми Старт", size=22, weight=ft.FontWeight.BOLD)
         self.phase = ft.Text("", size=16, color=ft.Colors.GREY)
         self.running = False
+        self.cycles = 0
 
         self.controls = [
             ft.Text("Дыхание 🌬", size=28, weight=ft.FontWeight.BOLD),
@@ -40,26 +43,38 @@ class BreathingPage(ft.Column):
     def start(self, e):
         if self.running: return
         self.running = True
+        self.cycles = 0
         threading.Thread(target=self._cycle, daemon=True).start()
 
     def stop(self, e):
         self.running = False
         self.phase.value = ""
         self.circle.scale = 1.0
-        self.update()
+        update_if_mounted(self)
 
     def _cycle(self):
-        while self.running:
+        while self.running and self.cycles < 4:
+            self.label.value = f"Цикл {self.cycles + 1}/4"
             # Вдох
             self.phase.value = "Вдох..."
             self.circle.scale = 1.3
-            self.update(); time.sleep(4)
+            update_if_mounted(self); time.sleep(4)
             if not self.running: break
             # Задержка
             self.phase.value = "Задержка..."
-            self.update(); time.sleep(7)
+            update_if_mounted(self); time.sleep(7)
             if not self.running: break
             # Выдох
             self.phase.value = "Выдох..."
             self.circle.scale = 1.0
-            self.update(); time.sleep(8)
+            update_if_mounted(self); time.sleep(8)
+            if self.running:
+                self.cycles += 1
+        if self.running:
+            data = load()
+            data["breathing_sessions"] = data.get("breathing_sessions", 0) + 1
+            save(data)
+            self.running = False
+            self.label.value = "Готово"
+            self.phase.value = "Сессия завершена"
+            update_if_mounted(self)

@@ -1,4 +1,5 @@
 import flet as ft
+from ui import update_if_mounted
 
 TIPS = [
     "🌿 Сделай 10 медленных вдохов и выдохов",
@@ -35,5 +36,4 @@ class BurnoutPage(ft.Column):
             self.result.value = "🌱 Ты держишься. Попробуй технику 4-7-8: вдох 4 сек, задержка 7, выдох 8."
         else:
             self.result.value = "☀️ Отличное состояние! Закрепи его — поделись энергией с кем-то."
-        if getattr(self, "_page", None):
-            self.update()
+        update_if_mounted(self)

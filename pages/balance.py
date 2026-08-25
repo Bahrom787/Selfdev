@@ -1,5 +1,7 @@
 import flet as ft
+import flet.canvas as cv
 from storage import load, save
+from ui import update_if_mounted
 
 ZONES = [
     ("Здоровье", "health", ft.Colors.RED),
@@ -45,8 +47,7 @@ class BalancePage(ft.Column):
         data = load()
         for key, s in self.sliders.items():
             s.value = data["balance"].get(key, 5)
-        if getattr(self, "_page", None):
-            self.update()
+        update_if_mounted(self)
 
     def save(self, e):
         data = load()
@@ -65,8 +66,14 @@ class BalancePage(ft.Column):
         shapes = []
         # Круги-ориентиры
         for r in [0.25, 0.5, 0.75, 1.0]:
-            shapes.append(ft.Circle(center=center, radius=max_r*r,
-                                    stroke_width=1, stroke_color=ft.Colors.with_opacity(0.2, ft.Colors.GREY)))
+            shapes.append(cv.Circle(
+                center, center, max_r*r,
+                paint=ft.Paint(
+                    style=ft.PaintingStyle.STROKE,
+                    stroke_width=1,
+                    color=ft.Colors.with_opacity(0.2, ft.Colors.GREY),
+                ),
+            ))
 
         n = len(ZONES)
         for i, (name, key, color) in enumerate(ZONES):
@@ -74,15 +81,19 @@ class BalancePage(ft.Column):
             a1 = 2 * math.pi * i / n - math.pi/2
             a2 = 2 * math.pi * (i+1) / n - math.pi/2
             # Линия-разделитель
-            shapes.append(ft.Line([center, center],
-                                  [center + max_r*math.cos(a1), center + max_r*math.sin(a1)],
-                                  stroke_width=1, stroke_color=ft.Colors.with_opacity(0.3, ft.Colors.GREY)))
+            shapes.append(cv.Line(
+                center, center,
+                center + max_r*math.cos(a1), center + max_r*math.sin(a1),
+                paint=ft.Paint(stroke_width=1, color=ft.Colors.with_opacity(0.3, ft.Colors.GREY)),
+            ))
             # Точка-значение
             r = max_r * val
-            shapes.append(ft.Circle(center=[center + r*math.cos((a1+a2)/2),
-                                            center + r*math.sin((a1+a2)/2)],
-                                    radius=6, color=color))
+            shapes.append(cv.Circle(
+                center + r*math.cos((a1+a2)/2),
+                center + r*math.sin((a1+a2)/2),
+                6,
+                paint=ft.Paint(color=color),
+            ))
 
-        self.wheel_container.content = ft.Canvas(shapes, width=size, height=size)
-        if getattr(self, "_page", None):
-            self.update()
+        self.wheel_container.content = cv.Canvas(shapes, width=size, height=size)
+        update_if_mounted(self)

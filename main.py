@@ -89,18 +89,21 @@ def main(page: ft.Page):
             ft.NavigationRailDestination(icon=ft.Icons.QR_CODE_2, label="Установить"),
             ft.NavigationRailDestination(icon=ft.Icons.SMART_TOY, label="AI-коуч"),
         ],
-        on_change=lambda e: go(pages[e.control.selected_index]),
+        on_change=lambda e: go(get_page(e.control.selected_index)),
     )
 
     pages = [
-        DashboardPage(go), PomodoroPage(), SchedulePage(), CalendarPage(),
+        None, PomodoroPage(), SchedulePage(), CalendarPage(),
         GoalsPage(), HabitsPage(), WaterPage(), SleepPage(),
         DiaryPage(), BooksPage(), BalancePage(), MoodChartPage(),
         BreathingPage(), BurnoutPage(), QuotesPage(), AlarmsPage(),
         AchievementsPage(), InstallPage(), AICoachPage(),
     ]
 
-    go(pages[0])
+    def get_page(index):
+        return DashboardPage(go) if index == 0 else pages[index]
+
+    go(get_page(0))
     page.add(ft.Row([rail, ft.VerticalDivider(width=1), content], expand=True))
 
 ft.run(main, assets_dir="assets")
