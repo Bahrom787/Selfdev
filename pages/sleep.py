@@ -8,6 +8,7 @@ class SleepPage(ft.Column):
         super().__init__(expand=True, scroll=ft.ScrollMode.AUTO)
         self.hours = ft.Slider(min=0, max=12, divisions=24, label="{value} ч")
         self.quality = ft.Slider(min=1, max=5, divisions=4, label="{value}")
+        self.alarm_field = ft.TextField(label="Будильник пробуждения", hint_text="HH:MM", width=180)
         self.controls = [
             ft.Text("Сон 🛌", size=28, weight=ft.FontWeight.BOLD),
             ft.Text("Качественный сон — основа восстановления", size=14, color=ft.Colors.GREY),
@@ -21,6 +22,18 @@ class SleepPage(ft.Column):
                 ], spacing=12),
                 padding=20, border_radius=16,
                 bgcolor=ft.Colors.with_opacity(0.04, ft.Colors.BLACK),
+            ),
+            ft.Container(
+                content=ft.Column([
+                    ft.Text("Будильник пробуждения", weight=ft.FontWeight.W_600),
+                    ft.Text("Настройка привязана к сну и пробуждению, а не к отдельному меню.", size=12, color=ft.Colors.GREY),
+                    ft.Row([
+                        self.alarm_field,
+                        ft.ElevatedButton("Сохранить", on_click=self.save_alarm, height=48),
+                    ], spacing=10, wrap=True),
+                ], spacing=8),
+                padding=20, border_radius=16,
+                bgcolor=ft.Colors.with_opacity(0.03, ft.Colors.BLACK),
             ),
             ft.Divider(),
             ft.Text("История", weight=ft.FontWeight.BOLD, size=16),
@@ -39,9 +52,38 @@ class SleepPage(ft.Column):
         save(data)
         self.refresh()
 
+    def save_alarm(self, e):
+        value = (self.alarm_field.value or "").strip()
+        if not value:
+            self.alarm_field.error_text = "Введите время"
+            update_if_mounted(self)
+            return
+        try:
+            datetime.strptime(value, "%H:%M")
+        except ValueError:
+            self.alarm_field.error_text = "Формат HH:MM"
+            update_if_mounted(self)
+            return
+
+        data = load()
+        data["alarms"] = [
+            {"time": value, "label": "Пробуждение"} if a.get("label") == "Пробуждение" else a
+            for a in data.get("alarms", [])
+        ]
+        if not any(a.get("label") == "Пробуждение" for a in data["alarms"]):
+            data["alarms"].append({"time": value, "label": "Пробуждение"})
+        save(data)
+        self.alarm_field.error_text = None
+        update_if_mounted(self)
+
     def refresh(self):
         data = load()
         self.history.controls.clear()
+        alarm_time = next((a["time"] for a in data.get("alarms", []) if a.get("label") == "Пробуждение"), "")
+        if alarm_time:
+            self.alarm_field.value = alarm_time
+        else:
+            self.alarm_field.value = ""
         for s in data["sleep"][:14]:
             stars = "⭐" * s["quality"]
             color = ft.Colors.GREEN if s["hours"] >= 7 else ft.Colors.ORANGE if s["hours"] >= 6 else ft.Colors.RED

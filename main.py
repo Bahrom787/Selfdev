@@ -1,5 +1,4 @@
 import flet as ft
-from pages.ai_coach import AICoachPage
 from storage import load, save
 from pages.dashboard import DashboardPage
 from pages.calendar_page import CalendarPage
@@ -9,7 +8,6 @@ from pages.habits import HabitsPage
 from pages.diary import DiaryPage
 from pages.quotes import QuotesPage
 from pages.burnout import BurnoutPage
-from pages.alarms import AlarmsPage
 from pages.install import InstallPage
 # 🆕 Новые страницы
 from pages.pomodoro import PomodoroPage
@@ -84,10 +82,8 @@ def main(page: ft.Page):
             ft.NavigationRailDestination(icon=ft.Icons.AIR, label="Дыхание"),
             ft.NavigationRailDestination(icon=ft.Icons.PSYCHOLOGY, label="Анти-выгорание"),
             ft.NavigationRailDestination(icon=ft.Icons.FORMAT_QUOTE, label="Цитаты"),
-            ft.NavigationRailDestination(icon=ft.Icons.ALARM, label="Будильники"),
             ft.NavigationRailDestination(icon=ft.Icons.EMOJI_EVENTS, label="Достижения"),
             ft.NavigationRailDestination(icon=ft.Icons.QR_CODE_2, label="Установить"),
-            ft.NavigationRailDestination(icon=ft.Icons.SMART_TOY, label="AI-коуч"),
         ],
         on_change=lambda e: go(get_page(e.control.selected_index)),
     )
@@ -96,8 +92,8 @@ def main(page: ft.Page):
         None, PomodoroPage(), SchedulePage(), CalendarPage(),
         GoalsPage(), HabitsPage(), WaterPage(), SleepPage(),
         DiaryPage(), BooksPage(), BalancePage(), MoodChartPage(),
-        BreathingPage(), BurnoutPage(), QuotesPage(), AlarmsPage(),
-        AchievementsPage(), InstallPage(), AICoachPage(),
+        BreathingPage(), BurnoutPage(), QuotesPage(),
+        AchievementsPage(), InstallPage(),
     ]
 
     def get_page(index):

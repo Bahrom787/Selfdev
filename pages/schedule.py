@@ -12,6 +12,7 @@ class SchedulePage(ft.Column):
             label="Дата (ГГГГ-ММ-ДД)",
             value=datetime.now().strftime("%Y-%m-%d")
         )
+        self.reminder_field = ft.TextField(label="Напоминание (HH:MM)", width=150)
         self.list_view = ft.Column()
         self.build()
 
@@ -19,7 +20,10 @@ class SchedulePage(ft.Column):
         self.controls = [
             self.title,
             ft.Row([self.task_field, self.date_field]),
-            ft.ElevatedButton("Добавить", on_click=self.add),
+            ft.Row([
+                self.reminder_field,
+                ft.ElevatedButton("Добавить", on_click=self.add),
+            ], spacing=10, wrap=True),
             ft.Divider(),
             self.list_view,
         ]
@@ -42,6 +46,7 @@ class SchedulePage(ft.Column):
     def add(self, e):
         task = (self.task_field.value or "").strip()
         date_value = (self.date_field.value or "").strip()
+        reminder_value = (self.reminder_field.value or "").strip()
         if not task:
             self.task_field.error_text = "Введите задачу"
             update_if_mounted(self)
@@ -52,16 +57,26 @@ class SchedulePage(ft.Column):
             self.date_field.error_text = "Формат YYYY-MM-DD"
             update_if_mounted(self)
             return
+        if reminder_value:
+            try:
+                datetime.strptime(reminder_value, "%H:%M")
+            except ValueError:
+                self.reminder_field.error_text = "Формат HH:MM"
+                update_if_mounted(self)
+                return
         data = load()
         data["schedule"].append({
             "text": task,
             "date": date_value,
-            "done": False
+            "done": False,
+            "reminder": reminder_value or None,
         })
         save(data)
         self.task_field.value = ""
         self.task_field.error_text = None
         self.date_field.error_text = None
+        self.reminder_field.value = ""
+        self.reminder_field.error_text = None
         self.refresh()
 
     def toggle(self, i, val):

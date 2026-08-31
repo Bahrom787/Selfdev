@@ -23,6 +23,18 @@ class PomodoroPage(ft.Column):
                 ft.Icon(ft.Icons.TIMER, size=30, color=ft.Colors.TEAL),
             ], alignment=ft.MainAxisAlignment.CENTER, spacing=8),
             ft.Text("25 минут работы → 5 минут отдыха", size=14, color=ft.Colors.GREY),
+            ft.Container(
+                content=ft.Column([
+                    ft.Text("Напоминание таймера", weight=ft.FontWeight.W_600),
+                    ft.Text("Сигнал связан с текущим циклом работы, а не с отдельной секцией меню.", size=12, color=ft.Colors.GREY),
+                    ft.Row([
+                        ft.TextField(label="Время сигнала", hint_text="HH:MM", width=150),
+                        ft.ElevatedButton("Применить", height=48),
+                    ], wrap=True, spacing=10),
+                ], spacing=8),
+                padding=18, border_radius=16,
+                bgcolor=ft.Colors.with_opacity(0.03, ft.Colors.BLACK),
+            ),
             ft.Stack([
                 self.ring,
                 ft.Container(
