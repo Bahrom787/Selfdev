@@ -1,43 +1,51 @@
-// Offline support: the app shell is cached, so SelfDev opens without internet.
-// Bump VERSION whenever files change so phones pick up the new version.
-const VERSION = "selfdev-v1";
+// The Pages workflow replaces the local version with the commit SHA.
+const PREFIX = `selfdev-pwa:${self.registration.scope}:`;
+const VERSION = PREFIX + "local-v2";
 const FILES = [
   "./", "index.html", "style.css", "app.js", "quotes.json", "manifest.webmanifest",
-  "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png", "icons/apple-touch-icon.png",
+  "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png",
+  "icons/apple-touch-icon.png", "icons/favicon-32.png",
 ];
+const ASSETS = new Set(FILES.map((file) => new URL(file, self.registration.scope).href));
+const APP_URL = new URL("./", self.registration.scope).href;
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then((cache) =>
+    cache.addAll(FILES.map((file) => new Request(new URL(file, APP_URL), { cache: "reload" })))));
 });
 
 self.addEventListener("activate", (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys
+        .filter((key) => key !== VERSION && (key.startsWith(PREFIX) || key === "selfdev-v1"))
+        .map((key) => caches.delete(key))))
       .then(() => self.clients.claim())
   );
 });
 
-// Network first for the page and code (so updates arrive), cache as the fallback offline.
+// Serve a complete release from its own cache and leave /flet/ to its worker.
 self.addEventListener("fetch", (e) => {
   const req = e.request;
-  if (req.method !== "GET" || new URL(req.url).origin !== self.location.origin) return;
-  e.respondWith(
-    fetch(req)
-      .then((res) => {
-        if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
-        return res;
-      })
-      .catch(() => caches.match(req, { ignoreSearch: true }).then((r) => r || caches.match("index.html")))
-  );
+  const url = new URL(req.url);
+  url.search = "";
+  url.hash = "";
+  if (req.method !== "GET" || !ASSETS.has(url.href)) return;
+  e.respondWith(caches.open(VERSION).then(async (cache) =>
+    (await cache.match(url.href)) || fetch(req)));
 });
 
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
   e.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
-      for (const c of list) if ("focus" in c) return c.focus();
-      return self.clients.openWindow("./");
+      for (const client of list) {
+        const url = new URL(client.url);
+        url.search = "";
+        url.hash = "";
+        if (url.href === APP_URL || url.href === new URL("index.html", APP_URL).href) return client.focus();
+      }
+      return self.clients.openWindow(APP_URL);
     })
   );
 });

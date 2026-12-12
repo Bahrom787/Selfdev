@@ -15,6 +15,7 @@ const DEFAULT = {
 let LAST_PROBLEM = null;
 
 class InvalidData extends Error {}
+class StorageWriteError extends Error {}
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const isNum = (v) => typeof v === "number" && isFinite(v);
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -51,42 +52,58 @@ function validate(data) {
   return data;
 }
 function withDefaults(d) { for (const [k, v] of Object.entries(DEFAULT)) if (!(k in d)) d[k] = clone(v); return d; }
-function readKey(key) { const raw = localStorage.getItem(key); if (raw == null) return null; return withDefaults(validate(JSON.parse(raw))); }
+function readData(raw) { return raw === null ? null : withDefaults(validate(JSON.parse(raw))); }
 
 let CACHE = null;
+let pendingCorruptCopy = null;
 function load() {
   if (CACHE) return clone(CACHE);
+  let raw;
+  try {
+    raw = localStorage.getItem(KEY);
+  } catch (_) {
+    LAST_PROBLEM = { kind: "unavailable", message: "Хранилище браузера недоступно. Изменения не будут сохранены." };
+    CACHE = clone(DEFAULT);
+    return clone(CACHE);
+  }
   let data;
   try {
-    data = readKey(KEY);
-    if (!data) data = clone(DEFAULT);
-  } catch (e) {
-    const broken = localStorage.getItem(KEY);
-    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    try { localStorage.setItem(`selfdev.corrupt-${stamp}`, broken); } catch (_) {}
+    data = readData(raw) || clone(DEFAULT);
+  } catch (_) {
+    pendingCorruptCopy = raw;
     try {
-      data = readKey(BACKUP_KEY);
+      data = readData(localStorage.getItem(BACKUP_KEY));
       if (!data) throw new Error("no backup");
       LAST_PROBLEM = { kind: "restored", message: "Данные были повреждены. Записи загружены из последней резервной копии." };
     } catch (_) {
       data = clone(DEFAULT);
       LAST_PROBLEM = { kind: "reset", message: "Данные были повреждены, а резервной копии нет. Приложение открыто с пустыми данными." };
     }
-    localStorage.setItem(KEY, JSON.stringify(data));
+    try { saveCorruptCopy(); } catch (_) { /* Retry before replacing the original. */ }
   }
   CACHE = data;
   return clone(data);
 }
+function saveCorruptCopy() {
+  if (pendingCorruptCopy === null) return;
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  localStorage.setItem(`selfdev.corrupt-${stamp}`, pendingCorruptCopy);
+  pendingCorruptCopy = null;
+}
 function save(data) {
   const raw = JSON.stringify(data);
   try {
+    saveCorruptCopy();
     localStorage.setItem(KEY, raw);
-    localStorage.setItem(BACKUP_KEY, raw);
-  } catch (e) {
-    toast("Не удалось сохранить: в браузере закончилось место", false);
-    return;
+  } catch (_) {
+    throw new StorageWriteError("Не удалось сохранить данные. Проверь доступ к хранилищу браузера и свободное место.");
   }
   CACHE = clone(data);
+  try {
+    localStorage.setItem(BACKUP_KEY, raw);
+  } catch (_) {
+    toast("Данные сохранены. Резервную копию в браузере обновить не удалось. Можно экспортировать её в файл из настроек.", false);
+  }
   requestPersist();
 }
 function update(fn) { const d = load(); const r = fn(d); save(d); return r; }
@@ -150,7 +167,7 @@ function h(tag, props, ...kids) {
       if (k === "class") el.className = v;
       else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
       else if (k.startsWith("--")) el.style.setProperty(k, v);
-      else if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2), v);
+      else if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2), handleStorageErrors(v));
       else if (k === "value") el.value = v;
       else if (k === "checked") el.checked = v;
       else if (k === "html") el.innerHTML = v; // only used for our own static SVG
@@ -240,9 +257,20 @@ let uid = 0;
 function field(label, input, opts = {}) {
   const id = input.id || `f${++uid}`;
   input.id = id;
-  const err = h("div", { class: "err", hidden: true });
-  const wrap = h("div", { class: `field ${opts.class || ""}` }, h("label", { for: id }, label), input, opts.hint && h("div", { class: "hint" }, opts.hint), err);
-  wrap.setError = (msg) => { err.textContent = msg || ""; err.hidden = !msg; wrap.classList.toggle("invalid", !!msg); if (msg) input.focus(); };
+  const err = h("div", { class: "err", id: `${id}-error`, hidden: true });
+  const hint = opts.hint && h("div", { class: "hint", id: `${id}-hint` }, opts.hint);
+  const wrap = h("div", { class: `field ${opts.class || ""}` }, h("label", { for: id }, label), input, hint, err);
+  if (hint) input.setAttribute("aria-describedby", hint.id);
+  wrap.setError = (msg) => {
+    err.textContent = msg || "";
+    err.hidden = !msg;
+    wrap.classList.toggle("invalid", !!msg);
+    const descriptions = [hint?.id, msg && err.id].filter(Boolean);
+    if (descriptions.length) input.setAttribute("aria-describedby", descriptions.join(" "));
+    else input.removeAttribute("aria-describedby");
+    if (msg) { input.setAttribute("aria-invalid", "true"); input.focus(); }
+    else input.removeAttribute("aria-invalid");
+  };
   input.addEventListener("input", () => wrap.setError(null));
   return wrap;
 }
@@ -255,9 +283,26 @@ function toast(text, ok = true) {
   box.append(t);
   setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 300); }, ok ? 3500 : 7000);
 }
+function handleStorageErrors(handler) {
+  return async (event) => {
+    try {
+      await handler(event);
+    } catch (error) {
+      if (!(error instanceof StorageWriteError)) throw error;
+      const dialog = document.querySelector("#dialog[open] .dlg");
+      if (dialog) {
+        dialog.querySelector(".storage-error")?.remove();
+        dialog.append(h("p", { class: "note bad storage-error", role: "alert" }, error.message));
+      } else {
+        toast(error.message, false);
+      }
+    }
+  };
+}
 function openDialog(title, body, actions = []) {
   const dlg = document.getElementById("dialog");
-  dlg.replaceChildren(h("div", { class: "dlg" }, h("h2", null, title), body, h("div", { class: "row", style: { justifyContent: "flex-end" } }, ...actions)));
+  dlg.setAttribute("aria-labelledby", "dialog-title");
+  dlg.replaceChildren(h("div", { class: "dlg" }, h("h2", { id: "dialog-title" }, title), body, h("div", { class: "row", style: { justifyContent: "flex-end" } }, ...actions)));
   if (!dlg.open) dlg.showModal();
   return dlg;
 }
@@ -298,6 +343,7 @@ function applyTheme() {
   document.documentElement.dataset.theme = d.theme === "dark" ? "dark" : "light";
   if (d.reduce_motion) document.documentElement.dataset.motion = "reduce"; else delete document.documentElement.dataset.motion;
   document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute("content", d.theme === "dark" ? "#0D1617" : "#F7FAF9"));
+  document.querySelectorAll(".theme-toggle").forEach((button) => button.setAttribute("aria-pressed", String(d.theme === "dark")));
 }
 function toggleTheme() { update((d) => { d.theme = d.theme === "dark" ? "light" : "dark"; }); applyTheme(); }
 
@@ -349,7 +395,7 @@ function render() {
     const on = el.dataset.sec === sec.id || (el.dataset.sec === "more" && !QUICK.includes(sec.id));
     if (on) el.setAttribute("aria-current", "page"); else el.removeAttribute("aria-current");
   });
-  if (changed) { window.scrollTo(0, 0); closeDrawer(); }
+  if (changed) { window.scrollTo(0, 0); closeDrawer(); content.focus({ preventScroll: true }); }
   flash = null;
 }
 const rerender = () => { const y = window.scrollY; render(); window.scrollTo(0, y); };
@@ -366,26 +412,52 @@ function buildNav() {
       h("div", null, h("div", { class: "brand-name" }, "SelfDev"), h("div", { class: "muted small" }, "Все разделы"))),
     ...SECTIONS.map(navItem));
   const tabs = QUICK.map((id) => h("a", { class: "tab", href: `#/${id}`, "data-sec": id, style: { textDecoration: "none" } }, h("span", { class: "pill" }, icon(byId[id].icon)), byId[id].title));
-  tabs.push(h("button", { class: "tab", type: "button", "data-sec": "more", onclick: openDrawer }, h("span", { class: "pill" }, icon("apps")), "Ещё"));
+  tabs.push(h("button", { class: "tab", type: "button", "data-sec": "more", "aria-controls": "drawer", "aria-expanded": "false", onclick: openDrawer }, h("span", { class: "pill" }, icon("apps")), "Ещё"));
   document.getElementById("bottomNav").replaceChildren(...tabs);
   document.getElementById("menuBtn").replaceChildren(icon("menu"));
   document.getElementById("menuBtn").onclick = openDrawer;
-  document.querySelectorAll(".theme-toggle").forEach((b) => (b.onclick = toggleTheme));
+  document.querySelectorAll(".theme-toggle").forEach((b) => (b.onclick = handleStorageErrors(toggleTheme)));
   document.getElementById("drawerBackdrop").onclick = closeDrawer;
   drawer.addEventListener("click", (e) => { if (e.target.closest("a")) closeDrawer(); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeDrawer();
+    if (e.key !== "Tab" || drawer.getAttribute("aria-hidden") === "true") return;
+    const links = drawer.querySelectorAll("a");
+    if (e.shiftKey && document.activeElement === links[0]) {
+      e.preventDefault(); links[links.length - 1].focus();
+    } else if (!e.shiftKey && document.activeElement === links[links.length - 1]) {
+      e.preventDefault(); links[0].focus();
+    }
+  });
+  matchMedia("(min-width: 760px)").addEventListener("change", (e) => { if (e.matches) closeDrawer(); });
 }
+let drawerOpener = null;
 function openDrawer() {
   const d = document.getElementById("drawer"), b = document.getElementById("drawerBackdrop");
-  b.hidden = false; requestAnimationFrame(() => { b.classList.add("open"); d.classList.add("open"); });
+  if (d.getAttribute("aria-hidden") === "false") return;
+  drawerOpener = document.activeElement.closest('[aria-controls="drawer"]') || document.getElementById("menuBtn");
+  b.hidden = false;
+  d.classList.add("open");
   d.setAttribute("aria-hidden", "false");
-  d.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "center" });
+  drawerOpener.setAttribute("aria-expanded", "true");
+  const item = d.querySelector('[aria-current="page"]') || d.querySelector("a");
+  item?.focus();
+  document.getElementById("app").inert = true;
+  document.body.classList.add("drawer-open");
+  requestAnimationFrame(() => { if (d.classList.contains("open")) b.classList.add("open"); });
 }
 function closeDrawer() {
   const d = document.getElementById("drawer"), b = document.getElementById("drawerBackdrop");
   if (!d.classList.contains("open")) return;
-  d.classList.remove("open"); b.classList.remove("open"); d.setAttribute("aria-hidden", "true");
-  setTimeout(() => (b.hidden = true), 250);
+  document.getElementById("app").inert = false;
+  document.body.classList.remove("drawer-open");
+  drawerOpener?.setAttribute("aria-expanded", "false");
+  if (drawerOpener?.getClientRects().length) drawerOpener.focus();
+  else document.getElementById("content").focus();
+  d.classList.remove("open");
+  b.classList.remove("open");
+  d.setAttribute("aria-hidden", "true");
+  setTimeout(() => { if (!d.classList.contains("open")) b.hidden = true; }, 250);
 }
 // Swipe from the left edge opens the drawer on phones; swipe left closes it.
 (() => {
@@ -1018,6 +1090,7 @@ function renderSettings() {
       save(data); LAST_PROBLEM = null; applyTheme();
       setStatus(`Данные восстановлены из «${f.name}»: задач ${data.schedule.length}, привычек ${data.habits.length}, записей в дневнике ${data.diary.length}.`, true);
     } catch (err) {
+      if (err instanceof StorageWriteError) { setStatus(err.message, false); return; }
       setStatus(`Файл «${f.name}» не подходит: ${err instanceof InvalidData ? err.message : "ошибка чтения"}. Текущие записи не изменены.`, false);
     }
   } });
@@ -1076,24 +1149,69 @@ const MODES = {
   long: ["Длинный отдых", 15, "Спокойная перезагрузка перед новым блоком", "var(--accent)"],
 };
 const POMO_KEY = "selfdev.pomodoro.state";
-const pomo = (() => {
-  try { const s = JSON.parse(localStorage.getItem(POMO_KEY)); if (s && MODES[s.mode]) return { ...s, running: !!s.deadline }; } catch (_) {}
+function readPomo() {
+  try {
+    const state = JSON.parse(localStorage.getItem(POMO_KEY));
+    if (state && Object.hasOwn(MODES, state.mode) && isNum(state.seconds) && state.seconds >= 0
+      && isNum(state.total) && state.total > 0 && state.seconds <= state.total
+      && (state.deadline === null || (isNum(state.deadline) && state.deadline > 0))) {
+      return { ...state, running: state.deadline !== null };
+    }
+  } catch (_) { /* The timer can run without browser storage. */ }
   return { mode: "focus", seconds: 25 * 60, total: 25 * 60, deadline: null, running: false };
-})();
-const savePomo = () => localStorage.setItem(POMO_KEY, JSON.stringify({ mode: pomo.mode, seconds: pomo.seconds, total: pomo.total, deadline: pomo.deadline }));
+}
+const pomo = readPomo();
+let timerPersisted = true;
+function savePomo() {
+  const { mode, seconds, total, deadline } = pomo;
+  try {
+    localStorage.setItem(POMO_KEY, JSON.stringify({ mode, seconds, total, deadline }));
+    timerPersisted = true;
+  } catch (_) {
+    if (timerPersisted) toast("Таймер работает, но его состояние не сохранится после закрытия страницы.", false);
+    timerPersisted = false;
+  }
+}
 let pomoView = null;
 function pomoRemaining() { return pomo.deadline ? Math.max(0, (pomo.deadline - Date.now()) / 1000) : pomo.seconds; }
 function setMode(m) { pomo.mode = m; pomo.total = pomo.seconds = MODES[m][1] * 60; pomo.deadline = null; pomo.running = false; savePomo(); if (current === "pomodoro") rerender(); }
 function pomoStart() { if (pomo.running || pomo.seconds <= 0) return; pomo.deadline = Date.now() + pomo.seconds * 1000; pomo.running = true; savePomo(); askNotifications(); if (current === "pomodoro") rerender(); }
-function pomoPause() { if (!pomo.running) return; pomo.seconds = pomoRemaining(); pomo.deadline = null; pomo.running = false; savePomo(); if (pomo.seconds <= 0) return pomoFinish(); if (current === "pomodoro") rerender(); }
+function pomoPause() { if (!pomo.running) return; pomo.seconds = pomoRemaining(); if (pomo.seconds <= 0) return pomoFinish(); pomo.deadline = null; pomo.running = false; savePomo(); if (current === "pomodoro") rerender(); }
 function pomoReset() { pomo.deadline = null; pomo.running = false; pomo.seconds = pomo.total; savePomo(); if (current === "pomodoro") rerender(); }
 function startFocus() { if (pomo.running && pomo.mode === "focus") return; setMode("focus"); pomoStart(); }
-function pomoFinish() {
-  const wasFocus = pomo.mode === "focus";
-  pomo.deadline = null; pomo.running = false; pomo.seconds = 0; savePomo();
-  if (wasFocus) update((d) => { const k = todayKey(); d.pomodoro[k] = (d.pomodoro[k] || 0) + 1; });
-  notify("Pomodoro", wasFocus ? "Фокус-сессия завершена. Время отдохнуть." : "Отдых закончен. Можно возвращаться к делу.");
-  if (current === "pomodoro" || current === "home") rerender();
+let finishingPomo = false;
+async function pomoFinish() {
+  if (finishingPomo) return;
+  finishingPomo = true;
+  const deadline = pomo.deadline;
+  const finish = () => {
+    if (pomo.deadline !== deadline) return;
+    if (timerPersisted && readPomo().deadline !== deadline) {
+      Object.assign(pomo, readPomo());
+      if (current === "pomodoro" || current === "home") rerender();
+      return;
+    }
+    const wasFocus = pomo.mode === "focus";
+    try {
+      if (wasFocus) {
+        CACHE = null;
+        const day = dateKey(new Date(deadline));
+        update((data) => { data.pomodoro[day] = (data.pomodoro[day] || 0) + 1; });
+      }
+    } catch (error) {
+      if (!(error instanceof StorageWriteError)) throw error;
+      toast(error.message, false);
+    }
+    pomo.deadline = null; pomo.running = false; pomo.seconds = 0; savePomo();
+    notify("Pomodoro", wasFocus ? "Фокус-сессия завершена. Время отдохнуть." : "Отдых закончен. Можно возвращаться к делу.");
+    if (current === "pomodoro" || current === "home") rerender();
+  };
+  try {
+    if (navigator.locks) await navigator.locks.request(POMO_KEY, finish);
+    else finish();
+  } finally {
+    finishingPomo = false;
+  }
 }
 function renderPomodoro() {
   const [title, , hint, color] = MODES[pomo.mode];
@@ -1151,8 +1269,8 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { ti
 /* ================================================================ start */
 function start() {
   load();
-  applyTheme();
   buildNav();
+  applyTheme();
   if (!location.hash) history.replaceState(null, "", "#/home");
   render();
   checkAlarms();
@@ -1160,6 +1278,18 @@ function start() {
   if ("serviceWorker" in navigator && location.protocol !== "file:") {
     navigator.serviceWorker.register("sw.js").catch(() => {});
   }
-  window.addEventListener("storage", (e) => { if (e.key === KEY) { CACHE = null; applyTheme(); rerender(); } }); // other tabs
+  window.addEventListener("storage", (e) => {
+    if (e.key === KEY || e.key === null) {
+      CACHE = null;
+      pendingCorruptCopy = null;
+      LAST_PROBLEM = null;
+      applyTheme();
+      rerender();
+    }
+    if (e.key === POMO_KEY && timerPersisted) {
+      Object.assign(pomo, readPomo());
+      if (current === "pomodoro" || current === "home") rerender();
+    }
+  });
 }
 start();

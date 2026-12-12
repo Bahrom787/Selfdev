@@ -110,6 +110,7 @@ h1, h2, h3 { margin: 0; line-height: 1.2; }
 }
 
 /* Drawer for phones */
+body.drawer-open { overflow: hidden; }
 .drawer-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.38); z-index: 40; opacity: 0; transition: opacity .2s; }
 .drawer-backdrop.open { opacity: 1; }
 .drawer {
