@@ -7,6 +7,11 @@ const KEY = "selfdev.data";
 const BACKUP_KEY = "selfdev.backup";
 const EXPORT_APP = "SelfDev";
 const EXPORT_FORMAT = 1;
+const iosApp = window.selfdevIOS;
+const storage = {
+  getItem: (key) => (iosApp || localStorage).getItem(key),
+  setItem: (key, value) => (iosApp || localStorage).setItem(key, value),
+};
 const DEFAULT = {
   schedule: [], goals: [], alarms: [], events: [], habits: [], diary: [], theme: "light",
   water: [], sleep: [], books: [], balance: {}, achievements: [], gratitude: [],
@@ -60,7 +65,7 @@ function load() {
   if (CACHE) return clone(CACHE);
   let raw;
   try {
-    raw = localStorage.getItem(KEY);
+    raw = storage.getItem(KEY);
   } catch (_) {
     LAST_PROBLEM = { kind: "unavailable", message: "Хранилище браузера недоступно. Изменения не будут сохранены." };
     CACHE = clone(DEFAULT);
@@ -72,7 +77,7 @@ function load() {
   } catch (_) {
     pendingCorruptCopy = raw;
     try {
-      data = readData(localStorage.getItem(BACKUP_KEY));
+      data = readData(storage.getItem(BACKUP_KEY));
       if (!data) throw new Error("no backup");
       LAST_PROBLEM = { kind: "restored", message: "Данные были повреждены. Записи загружены из последней резервной копии." };
     } catch (_) {
@@ -87,20 +92,20 @@ function load() {
 function saveCorruptCopy() {
   if (pendingCorruptCopy === null) return;
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  localStorage.setItem(`selfdev.corrupt-${stamp}`, pendingCorruptCopy);
+  storage.setItem(`selfdev.corrupt-${stamp}`, pendingCorruptCopy);
   pendingCorruptCopy = null;
 }
 function save(data) {
   const raw = JSON.stringify(data);
   try {
     saveCorruptCopy();
-    localStorage.setItem(KEY, raw);
+    storage.setItem(KEY, raw);
   } catch (_) {
     throw new StorageWriteError("Не удалось сохранить данные. Проверь доступ к хранилищу браузера и свободное место.");
   }
   CACHE = clone(data);
   try {
-    localStorage.setItem(BACKUP_KEY, raw);
+    storage.setItem(BACKUP_KEY, raw);
   } catch (_) {
     toast("Данные сохранены. Резервную копию в браузере обновить не удалось. Можно экспортировать её в файл из настроек.", false);
   }
@@ -124,7 +129,7 @@ function parseBackup(text) {
 let persistAsked = false;
 function requestPersist() {
   // Ask the browser not to evict our data (important on iOS/Android).
-  if (persistAsked || !navigator.storage?.persist) return;
+  if (iosApp || persistAsked || !navigator.storage?.persist) return;
   persistAsked = true;
   navigator.storage.persist().catch(() => {});
 }
@@ -763,10 +768,12 @@ function renderSleep() {
     if (!validTime(alarm.value)) return fAlarm.setError("Выберите время");
     update((dd) => { const a = dd.alarms.find((x) => x.label === "Пробуждение"); if (a) a.time = alarm.value; else dd.alarms.push({ time: alarm.value, label: "Пробуждение" }); });
     aStatus.replaceChildren(savedNote("Будильник сохранён"));
-    askNotifications();
+    if (!iosApp) askNotifications();
   } },
     h("div", { class: "row nowrap", style: { color: "var(--primary)" } }, icon("alarm"), h("h2", { class: "section", style: { color: "var(--text)" } }, "Будильник пробуждения")),
-    h("div", { class: "note" }, icon("info"), "Сработает со звуком, пока SelfDev открыт. В закрытом приложении браузер звонить не умеет, для этого используй системный будильник."),
+    h("div", { class: "note" }, icon("info"), iosApp
+      ? "iPhone покажет уведомление, даже если SelfDev закрыт, если уведомления разрешены."
+      : "Сработает со звуком, пока SelfDev открыт. В закрытом приложении браузер звонить не умеет, для этого используй системный будильник."),
     fAlarm, h("div", { class: "row" }, btn("Сохранить будильник", null, { type: "submit", kind: "outline", icon: "alarm" }), aStatus));
 
   const history = d.sleep.slice(0, 14).map((s, i) => {
@@ -962,8 +969,7 @@ let QUOTES = null, TOPICS = [];
 const quoteState = { topic: "all", remaining: [], current: null, playing: true, still: false };
 async function loadQuotes() {
   if (QUOTES) return;
-  const r = await fetch("quotes.json");
-  const j = await r.json();
+  const j = iosApp ? iosApp.quotes() : await (await fetch("quotes.json")).json();
   QUOTES = j.quotes; TOPICS = j.topics;
 }
 function quoteSource(q) {
@@ -1020,24 +1026,40 @@ function renderAlarms() {
     e.preventDefault();
     if (!validTime(time.value)) return fTime.setError("Выберите время");
     update((dd) => dd.alarms.push({ time: time.value, label: label.value.trim() || "Будильник" }));
-    askNotifications(); rerender(); toast(`Будильник на ${time.value}`);
+    if (!iosApp) askNotifications();
+    rerender(); toast(`Будильник на ${time.value}`);
   } }, h("div", { class: "form-grid cols-2", style: { gridTemplateColumns: "" } }, fTime, fLabel), h("div", null, btn("Поставить", null, { type: "submit", icon: "alarm" })));
-  const perm = "Notification" in window ? Notification.permission : "unsupported";
+  const perm = notificationPermission();
   const alarms = d.alarms.map((a, i) => [i, a]).sort((x, y) => x[1].time.localeCompare(y[1].time));
-  return h("div", { class: "view narrow" }, head("Будильники", "Срабатывают со звуком и уведомлением, пока SelfDev открыт"),
-    perm === "default" ? h("div", { class: "note" }, icon("bell"), h("span", { class: "grow" }, "Разреши уведомления, чтобы будильник был виден, даже если ты в другой вкладке."), btn("Разрешить", askNotifications, { kind: "quiet" })) : null,
-    perm === "denied" ? h("div", { class: "note" }, icon("info"), "Уведомления запрещены в настройках браузера. Будильник покажется внутри приложения.") : null,
+  return h("div", { class: "view narrow" }, head("Будильники", iosApp
+    ? "Ежедневные напоминания на iPhone" : "Срабатывают со звуком и уведомлением, пока SelfDev открыт"),
+    perm === "default" ? h("div", { class: "note" }, icon("bell"), h("span", { class: "grow" }, iosApp
+      ? "Разреши уведомления, чтобы iPhone показал напоминание в нужное время."
+      : "Разреши уведомления, чтобы будильник был виден, даже если ты в другой вкладке."), btn("Разрешить", askNotifications, { kind: "quiet" })) : null,
+    perm === "denied" ? h("div", { class: "note" }, icon("info"), iosApp
+      ? "Уведомления выключены. Разреши их в настройках iPhone."
+      : "Уведомления запрещены в настройках браузера. Будильник покажется внутри приложения.", iosNotificationSettings(perm)) : null,
     card("", form),
     h("div", { class: "list" }, alarms.length ? alarms.map(([i, a]) => h("div", { class: "item" }, h("b", { style: { fontSize: "22px", fontVariantNumeric: "tabular-nums" } }, a.time), h("span", { class: "grow", style: { overflowWrap: "anywhere" } }, a.label),
       iconBtn("trash", "Удалить будильник", () => { update((dd) => dd.alarms.splice(i, 1)); rerender(); }, true))) : empty("alarm", "Будильников пока нет")));
 }
+function notificationPermission() {
+  if (iosApp) return window.selfdevIOSNotificationStatus || "checking";
+  return "Notification" in window ? Notification.permission : "unsupported";
+}
+function iosNotificationSettings(permission) {
+  return iosApp && permission === "denied"
+    ? btn("Открыть настройки iPhone", () => iosApp.send("notificationSettings"), { kind: "outline" }) : null;
+}
 async function askNotifications() {
+  if (iosApp) { iosApp.send("permission"); return; }
   if (!("Notification" in window) || Notification.permission !== "default") return;
   try { await Notification.requestPermission(); } catch (_) {}
   if (current === "alarms" || current === "settings") rerender();
 }
 const fired = new Set();
 function checkAlarms() {
+  if (iosApp) return;
   const now = new Date(), hm = nowHM(now), today = todayKey();
   const d = load();
   for (const a of d.alarms) {
@@ -1069,6 +1091,7 @@ function renderSettings() {
   const status = h("div");
   const setStatus = (text, ok) => status.replaceChildren(h("div", { class: `note ${ok ? "ok" : "bad"}` }, icon(ok ? "check" : "info"), text));
   const exportBackup = async () => {
+    if (iosApp) { iosApp.send("export", { json: exportJSON() }); return; }
     const name = `selfdev-backup-${todayKey()}.json`;
     const blob = new Blob([exportJSON()], { type: "application/json" });
     const file = new File([blob], name, { type: "application/json" });
@@ -1096,7 +1119,7 @@ function renderSettings() {
   } });
   const motion = h("input", { type: "checkbox", checked: !!load().reduce_motion, onchange: (e) => { update((dd) => { dd.reduce_motion = e.target.checked; }); applyTheme(); } });
   const dark = h("input", { type: "checkbox", checked: load().theme === "dark", onchange: () => toggleTheme() });
-  const perm = "Notification" in window ? Notification.permission : "unsupported";
+  const perm = notificationPermission();
   const wipe = () => {
     openDialog("Удалить все данные?", h("p", { class: "muted", style: { margin: 0 } }, "Все задачи, привычки, записи и статистика будут удалены с этого устройства. Сначала лучше экспортировать резервную копию."),
       [btn("Отмена", closeDialog, { kind: "quiet" }), btn("Удалить всё", () => { save(clone(DEFAULT)); applyTheme(); closeDialog(); rerender(); toast("Данные удалены"); }, { kind: "quiet danger" })]);
@@ -1104,7 +1127,9 @@ function renderSettings() {
   return h("div", { class: "view narrow" }, head("Настройки", "Резервная копия данных и оформление"),
     LAST_PROBLEM ? h("div", { class: "note bad" }, icon("info"), LAST_PROBLEM.message) : null,
     card("", h("div", { class: "row nowrap", style: { color: "var(--primary)" } }, icon("shield"), h("h2", { class: "section", style: { color: "var(--text)" } }, "Резервная копия")),
-      h("div", { class: "muted small" }, "Данные хранятся только на этом устройстве, в браузере. Экспорт сохраняет все записи в файл: его можно перенести на другое устройство или открыть в настольной версии SelfDev."),
+      h("div", { class: "muted small" }, iosApp
+        ? "Данные хранятся в приложении на этом iPhone. Чтобы перенести записи из Safari или с другого устройства, восстанови резервную копию."
+        : "Данные хранятся только на этом устройстве, в браузере. Экспорт сохраняет все записи в файл: его можно перенести на другое устройство или открыть в настольной версии SelfDev."),
       h("div", { class: "row" }, btn("Экспортировать копию", exportBackup, { icon: "download" }), btn("Восстановить из копии", () => picker.click(), { kind: "outline", icon: "upload" }), picker),
       status),
     card("", h("div", { class: "row nowrap", style: { color: "var(--primary)" } }, icon("motion"), h("h2", { class: "section", style: { color: "var(--text)" } }, "Оформление")),
@@ -1112,9 +1137,10 @@ function renderSettings() {
       h("label", { class: "switch" }, motion, "Меньше анимации"),
       h("div", { class: "muted small" }, "Если в системе включено уменьшение движения, анимации выключаются автоматически.")),
     card("", h("div", { class: "row nowrap", style: { color: "var(--primary)" } }, icon("bell"), h("h2", { class: "section", style: { color: "var(--text)" } }, "Уведомления")),
-      h("div", { class: "muted small" }, perm === "granted" ? "Разрешены. Будильники и напоминания покажутся системным уведомлением." : perm === "denied" ? "Запрещены в настройках браузера или телефона." :
+      h("div", { class: "muted small" }, perm === "checking" ? "Проверяю разрешение…" : perm === "granted" ? "Разрешены. Будильники и напоминания покажутся системным уведомлением." : perm === "denied" ? "Запрещены в настройках браузера или телефона." :
         perm === "unsupported" ? (isIOS() && !isStandalone() ? "На iPhone уведомления работают после установки на экран «Домой»." : "Этот браузер не поддерживает уведомления.") : "Пока не разрешены."),
-      perm === "default" ? h("div", null, btn("Разрешить уведомления", askNotifications, { kind: "outline", icon: "bell" })) : null),
+      perm === "default" ? h("div", null, btn("Разрешить уведомления", askNotifications, { kind: "outline", icon: "bell" })) : null,
+      iosNotificationSettings(perm)),
     card("", h("h2", { class: "section", style: { color: "var(--error)" } }, "Опасная зона"), h("div", null, btn("Удалить все данные", wipe, { kind: "quiet danger", icon: "trash" }))));
 }
 
@@ -1125,6 +1151,12 @@ window.addEventListener("appinstalled", () => { installPrompt = null; toast("Sel
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const isStandalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 function renderInstall() {
+  if (iosApp) return h("div", { class: "view narrow" },
+    head("Виджеты SelfDev", "Сон, вода и ближайший будильник"),
+    card("", h("ol", { class: "steps" },
+      h("li", null, "На домашнем экране iPhone нажми и удерживай свободное место."),
+      h("li", null, "Открой галерею виджетов и найди SelfDev."),
+      h("li", null, "Выбери «Сон», «Вода» или «Будильник» и нажми «Добавить виджет»."))));
   const platform = (title, pic, steps, extra) => card("", h("div", { class: "platform" }, h("div", { class: "pic" }, pic),
     h("div", { class: "grow stack" }, h("b", null, title), h("ol", { class: "steps" }, steps.map((s) => h("li", null, s))), extra)));
   const ios = isIOS(), android = /android/i.test(navigator.userAgent);
@@ -1151,7 +1183,7 @@ const MODES = {
 const POMO_KEY = "selfdev.pomodoro.state";
 function readPomo() {
   try {
-    const state = JSON.parse(localStorage.getItem(POMO_KEY));
+    const state = JSON.parse(storage.getItem(POMO_KEY));
     if (state && Object.hasOwn(MODES, state.mode) && isNum(state.seconds) && state.seconds >= 0
       && isNum(state.total) && state.total > 0 && state.seconds <= state.total
       && (state.deadline === null || (isNum(state.deadline) && state.deadline > 0))) {
@@ -1165,7 +1197,7 @@ let timerPersisted = true;
 function savePomo() {
   const { mode, seconds, total, deadline } = pomo;
   try {
-    localStorage.setItem(POMO_KEY, JSON.stringify({ mode, seconds, total, deadline }));
+    storage.setItem(POMO_KEY, JSON.stringify({ mode, seconds, total, deadline }));
     timerPersisted = true;
   } catch (_) {
     if (timerPersisted) toast("Таймер работает, но его состояние не сохранится после закрытия страницы.", false);
@@ -1175,7 +1207,7 @@ function savePomo() {
 let pomoView = null;
 function pomoRemaining() { return pomo.deadline ? Math.max(0, (pomo.deadline - Date.now()) / 1000) : pomo.seconds; }
 function setMode(m) { pomo.mode = m; pomo.total = pomo.seconds = MODES[m][1] * 60; pomo.deadline = null; pomo.running = false; savePomo(); if (current === "pomodoro") rerender(); }
-function pomoStart() { if (pomo.running || pomo.seconds <= 0) return; pomo.deadline = Date.now() + pomo.seconds * 1000; pomo.running = true; savePomo(); askNotifications(); if (current === "pomodoro") rerender(); }
+function pomoStart() { if (pomo.running || pomo.seconds <= 0) return; pomo.deadline = Date.now() + pomo.seconds * 1000; pomo.running = true; savePomo(); if (!iosApp) askNotifications(); if (current === "pomodoro") rerender(); }
 function pomoPause() { if (!pomo.running) return; pomo.seconds = pomoRemaining(); if (pomo.seconds <= 0) return pomoFinish(); pomo.deadline = null; pomo.running = false; savePomo(); if (current === "pomodoro") rerender(); }
 function pomoReset() { pomo.deadline = null; pomo.running = false; pomo.seconds = pomo.total; savePomo(); if (current === "pomodoro") rerender(); }
 function startFocus() { if (pomo.running && pomo.mode === "focus") return; setMode("focus"); pomoStart(); }
@@ -1278,6 +1310,9 @@ function start() {
   if ("serviceWorker" in navigator && location.protocol !== "file:") {
     navigator.serviceWorker.register("sw.js").catch(() => {});
   }
+  if (iosApp) window.addEventListener("selfdev:notification-status", () => {
+    if (current === "alarms" || current === "settings") rerender();
+  });
   window.addEventListener("storage", (e) => {
     if (e.key === KEY || e.key === null) {
       CACHE = null;

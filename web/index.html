@@ -18,7 +18,7 @@
   <script>
     // Apply the saved theme before first paint, so there is no flash.
     try {
-      var d = JSON.parse(localStorage.getItem("selfdev.data") || "{}");
+      var d = JSON.parse((window.selfdevIOS || localStorage).getItem("selfdev.data") || "{}");
       if (d.theme === "dark") document.documentElement.dataset.theme = "dark";
       if (d.reduce_motion) document.documentElement.dataset.motion = "reduce";
     } catch (e) {}
