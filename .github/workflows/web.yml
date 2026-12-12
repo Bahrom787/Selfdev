@@ -36,14 +36,21 @@ jobs:
         run: python smoke_test.py
 
       - name: Build Flet web version (served at /flet/)
+        id: flet
+        continue-on-error: true
         run: bash scripts/build_web.sh /Selfdev/flet/
 
       - name: Assemble site
-        # The fast PWA from web/ is the main site; the Flet build lives under /flet/.
+        env:
+          FLET_BUILD_OUTCOME: ${{ steps.flet.outcome }}
         run: |
           mkdir -p site
           cp -r web/. site/
-          cp -r build/web site/flet
+          if [ "$FLET_BUILD_OUTCOME" = success ]; then
+            cp -r build/web site/flet
+          else
+            echo "::warning::The Flet build failed; publishing the PWA only."
+          fi
           sed -i "s/local-v2/${GITHUB_SHA}/" site/sw.js
           touch site/.nojekyll
 
