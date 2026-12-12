@@ -25,12 +25,12 @@ class BreathingPage(ft.Column):
         )
         self.label = ft.Text("Готово к старту", size=20, weight=ft.FontWeight.W_600, text_align=ft.TextAlign.CENTER)
         self.phase = ft.Text("Дыхание", size=16, text_align=ft.TextAlign.CENTER)
-        self.countdown = ft.Text("4–7–8", size=32, weight=ft.FontWeight.BOLD, text_align=ft.TextAlign.CENTER)
+        self.countdown = ft.Text("4–7–8", size=28, weight=ft.FontWeight.W_700, text_align=ft.TextAlign.CENTER)
         self._task = None
         self.start_button = ft.FilledButton("Старт", icon=ft.Icons.PLAY_ARROW, on_click=self.start, height=44)
         self.stop_button = ft.OutlinedButton("Стоп", icon=ft.Icons.STOP, on_click=self.stop, height=44, disabled=True)
         self.controls = [
-            ft.Text("Дыхание", size=32, weight=ft.FontWeight.BOLD),
+            ft.Text("Дыхание", size=28, weight=ft.FontWeight.W_700),
             self.label,
             ft.Stack(
                 [

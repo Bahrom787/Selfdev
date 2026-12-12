@@ -13,31 +13,31 @@ class AlarmsPage(ft.Column):
         super().__init__(expand=True, scroll=ft.ScrollMode.AUTO, spacing=16)
         self.on_alarm = on_alarm
         self.use_desktop_notifications = use_desktop_notifications
-        self.time_field = ft.TextField(label="Время HH:MM", border_radius=8)
-        self.label_field = ft.TextField(label="Подпись", border_radius=8)
+        self.time_field = ft.TextField(label="Время HH:MM", border_radius=12, focused_border_color=ft.Colors.PRIMARY, focused_border_width=2)
+        self.label_field = ft.TextField(label="Подпись", border_radius=12, focused_border_color=ft.Colors.PRIMARY, focused_border_width=2)
         self.list = ft.Column(spacing=10)
         self._last_notified = set()
         self.controls = [
-            ft.Text("Будильники", size=32, weight=ft.FontWeight.BOLD),
+            ft.Text("Будильники", size=28, weight=ft.FontWeight.W_700),
             ft.Text("Напоминания срабатывают при открытом приложении."),
             ft.Container(
                 content=ft.Column(
                     [
                         self.time_field,
                         self.label_field,
-                        ft.ElevatedButton("Поставить", on_click=self.add, height=42, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=8))),
+                        ft.FilledButton("Поставить", on_click=self.add, height=42, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=8))),
                     ],
                     spacing=10,
                 ),
                 padding=16,
-                border_radius=8,
+                border_radius=12,
                 bgcolor=ft.Colors.with_opacity(0.04, ft.Colors.BLACK),
             ),
             ft.Container(
                 content=self.list,
                 border_radius=10,
                 padding=10,
-                border=ft.Border.all(1, ft.Colors.GREY_400),
+                border=ft.Border.all(1, ft.Colors.OUTLINE_VARIANT),
                 bgcolor=ft.Colors.with_opacity(0.02, ft.Colors.BLACK),
             ),
         ]
@@ -59,9 +59,9 @@ class AlarmsPage(ft.Column):
                         ]
                     ),
                     padding=12,
-                    border_radius=8,
+                    border_radius=12,
                     bgcolor=ft.Colors.with_opacity(0.08, ft.Colors.WHITE),
-                    border=ft.Border.all(1, ft.Colors.GREY_300),
+                    border=ft.Border.all(1, ft.Colors.OUTLINE_VARIANT),
                 )
             )
         update_if_mounted(self)
@@ -71,14 +71,14 @@ class AlarmsPage(ft.Column):
         try:
             alarm_time = datetime.strptime(alarm_time, "%H:%M").strftime("%H:%M")
         except ValueError:
-            self.time_field.error_text = "Формат HH:MM"
+            self.time_field.error = "Формат HH:MM"
             update_if_mounted(self)
             return
         data = load()
         data["alarms"].append({"time": alarm_time, "label": (self.label_field.value or "").strip() or "Будильник"})
         save(data)
         self.time_field.value = ""
-        self.time_field.error_text = None
+        self.time_field.error = None
         self.label_field.value = ""
         self.refresh()
 

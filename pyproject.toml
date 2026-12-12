@@ -7,6 +7,7 @@ exclude = [
     ".env", ".env.local", ".env.development", ".env.production",
     ".venv", "venv", "env", "__pycache__", "pages/__pycache__",
     "data.json", "data.json.tmp", "data.example.json",
+    "data.backup.json", "data.backup.json.tmp", "data.corrupt-*.json",
     "smoke_test.py", "README.md", "assets/install",
 ]
 

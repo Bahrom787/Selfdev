@@ -33,8 +33,8 @@ class AchievementsPage(ft.Column):
     def __init__(self):
         super().__init__(expand=True, scroll=ft.ScrollMode.AUTO)
         self.controls = [
-            ft.Text("Достижения 🏆", size=28, weight=ft.FontWeight.BOLD),
-            ft.Text("Маленькие победы — большие перемены", size=14, color=ft.Colors.GREY),
+            ft.Text("Достижения 🏆", size=28, weight=ft.FontWeight.W_700),
+            ft.Text("Маленькие победы — большие перемены", size=14, color=ft.Colors.ON_SURFACE_VARIANT),
         ]
         self.list = ft.Column(spacing=10)
         self.controls.append(self.list)
@@ -53,7 +53,7 @@ class AchievementsPage(ft.Column):
                     ft.Column([
                         ft.Text(title, size=16, weight=ft.FontWeight.BOLD,
                                 color=None if is_unlocked else ft.Colors.GREY),
-                        ft.Text(desc, size=12, color=ft.Colors.GREY),
+                        ft.Text(desc, size=12, color=ft.Colors.ON_SURFACE_VARIANT),
                         ft.Text(f"Открыто: {unlocked[aid]}", size=11, color=ft.Colors.TEAL) if is_unlocked else ft.Container(),
                     ], expand=True, spacing=2),
                 ]),

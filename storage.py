@@ -1,8 +1,23 @@
-import json, os, threading
+"""Local JSON storage with validation, an automatic backup and export/restore.
+
+* ``data.json`` holds the current records.
+* ``data.backup.json`` is a copy of the last version that was saved correctly.
+* If ``data.json`` cannot be read, the original file is kept as
+  ``data.corrupt-<time>.json`` and the app falls back to the backup.
+"""
+
+import json
+import os
+import shutil
+import threading
 from copy import deepcopy
+from datetime import datetime
 
 FILE = os.path.join(os.environ.get("FLET_APP_STORAGE_DATA", ""), "data.json")
-_LOCK = threading.Lock()  # ponytail: process-local JSON lock; use SQLite if multi-process writes matter.
+_LOCK = threading.RLock()  # ponytail: process-local JSON lock; use SQLite if multi-process writes matter.
+
+EXPORT_APP = "SelfDev"
+EXPORT_FORMAT = 1
 
 DEFAULT = {
     "schedule": [], "goals": [], "alarms": [], "events": [],
@@ -10,27 +25,172 @@ DEFAULT = {
     "water": [], "sleep": [], "books": [],
     "balance": {}, "achievements": [], "gratitude": [],
     "breathing_sessions": 0, "burnout_checks": [],
+    "pomodoro": {}, "reduce_motion": False,
 }
 
+# What went wrong during the last load(), for main.py to show:
+# {"kind": "restored" | "reset", "message": str, "corrupt_copy": path or None}
+LAST_PROBLEM = None
+
+
+class InvalidData(ValueError):
+    pass
+
+
+def backup_file():
+    return os.path.join(os.path.dirname(FILE), "data.backup.json")
+
+
+def _is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _require_items(data, key, fields):
+    items = data.get(key, [])
+    for item in items:
+        if not isinstance(item, dict):
+            raise InvalidData(f"В разделе «{key}» есть запись неверного вида")
+        for field, kind in fields.items():
+            if not isinstance(item.get(field), kind):
+                raise InvalidData(f"В разделе «{key}» у записи нет поля «{field}»")
+
+
+def validate(data):
+    """Raise InvalidData if ``data`` does not look like SelfDev records."""
+    if not isinstance(data, dict):
+        raise InvalidData("Файл не похож на данные SelfDev")
+    if not any(key in data for key in DEFAULT):
+        raise InvalidData("В файле нет ни одного раздела SelfDev")
+    for key, default in DEFAULT.items():
+        if key in data and isinstance(default, (list, dict)) and not isinstance(data[key], type(default)):
+            raise InvalidData(f"Раздел «{key}» имеет неверный формат")
+    _require_items(data, "schedule", {"text": str, "date": str})
+    _require_items(data, "habits", {"name": str, "days": dict})
+    _require_items(data, "diary", {"text": str, "date": str})
+    _require_items(data, "goals", {"text": str})
+    _require_items(data, "water", {"date": str})
+    _require_items(data, "alarms", {"time": str})
+    _require_items(data, "sleep", {"date": str})
+    if any(not _is_number(item["hours"]) if "hours" in item else True for item in data.get("sleep", [])):
+        raise InvalidData("В разделе «sleep» у записи нет длительности")
+    for day, count in data.get("pomodoro", {}).items():
+        if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+            raise InvalidData("Статистика Pomodoro имеет неверный формат")
+    if data.get("theme", "light") not in ("light", "dark"):
+        raise InvalidData("Неизвестная тема оформления")
+    return data
+
+
+def _with_defaults(data):
+    for key, value in DEFAULT.items():
+        if key not in data:
+            data[key] = deepcopy(value)
+    return data
+
+
+def _read(path):
+    with open(path, "r", encoding="utf-8") as f:
+        return _with_defaults(validate(json.load(f)))
+
+
+def _keep_corrupt_copy():
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    base = os.path.join(os.path.dirname(FILE), f"data.corrupt-{stamp}")
+    path, n = f"{base}.json", 1
+    while os.path.exists(path):
+        n += 1
+        path = f"{base}-{n}.json"
+    shutil.copy2(FILE, path)
+    return path
+
+
+_READ_ERRORS = (OSError, UnicodeDecodeError, json.JSONDecodeError, InvalidData)
+
+
 def load():
+    global LAST_PROBLEM
     with _LOCK:
         if not os.path.exists(FILE):
             return deepcopy(DEFAULT)
         try:
-            with open(FILE, "r", encoding="utf-8") as f:
-                data = json.load(f)
-        except (json.JSONDecodeError, OSError):
-            return deepcopy(DEFAULT)
-    if not isinstance(data, dict):
-        return deepcopy(DEFAULT)
-    for k, v in DEFAULT.items():
-        if k not in data:
-            data[k] = deepcopy(v)
-    return data
+            return _read(FILE)
+        except _READ_ERRORS:
+            pass
+        # The main file is unreadable: keep the original, then fall back to the backup.
+        try:
+            corrupt = _keep_corrupt_copy()
+        except OSError:
+            corrupt = None
+        try:
+            data = _read(backup_file())
+            kind, message = "restored", "Файл данных повреждён. Записи загружены из последней резервной копии."
+        except _READ_ERRORS:
+            data = deepcopy(DEFAULT)
+            kind, message = "reset", "Файл данных повреждён, а резервной копии нет. Приложение открыто с пустыми данными."
+        if corrupt:
+            # The original is safe in its own file, so the main file can be repaired.
+            _write(FILE, data)
+        LAST_PROBLEM = {"kind": kind, "message": message, "corrupt_copy": corrupt}
+        return data
+
+
+def _write(path, data):
+    tmp = f"{path}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
+
 
 def save(data):
-    tmp = f"{FILE}.tmp"
     with _LOCK:
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, FILE)
+        if os.path.exists(FILE):
+            try:
+                _read(FILE)
+            except _READ_ERRORS:
+                _keep_corrupt_copy()  # never overwrite an unreadable file without a copy
+        _write(FILE, data)
+        # The file we just wrote is the latest correct version.
+        _write(backup_file(), data)
+
+
+def export_bytes(data=None):
+    payload = {
+        "app": EXPORT_APP,
+        "format": EXPORT_FORMAT,
+        "exported_at": datetime.now().isoformat(timespec="seconds"),
+        "data": load() if data is None else data,
+    }
+    return json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+
+
+def parse_backup(raw):
+    """Return validated records from exported bytes, or raise InvalidData."""
+    try:
+        payload = json.loads(raw.decode("utf-8") if isinstance(raw, bytes) else raw)
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise InvalidData("Файл не читается как резервная копия SelfDev") from None
+    if isinstance(payload, dict) and payload.get("app") == EXPORT_APP:
+        if payload.get("format") != EXPORT_FORMAT:
+            raise InvalidData("Копия сделана в неизвестной версии формата")
+        payload = payload.get("data")
+    return _with_defaults(validate(payload))
+
+
+def restore(raw):
+    """Replace the records with a backup. If the backup is invalid, nothing changes."""
+    data = parse_backup(raw)
+    save(data)
+    return data
+
+
+def format_hours(hours):
+    """7.5 -> «7 ч 30 мин»; old whole-hour records keep working."""
+    minutes = round(float(hours) * 60 / 30) * 30
+    h, m = divmod(int(minutes), 60)
+    if h and m:
+        return f"{h} ч {m} мин"
+    return f"{h} ч" if h or not m else f"{m} мин"
+
+
+def today_key():
+    return datetime.now().date().isoformat()

@@ -42,30 +42,30 @@ class WaterPage(ft.Column):
                     content=ft.Row(
                         [
                             ft.Text(w["date"], expand=True),
-                            ft.Text(f"{w['glasses']} стак.", color=ft.Colors.GREY),
+                            ft.Text(f"{w['glasses']} стак.", color=ft.Colors.ON_SURFACE_VARIANT),
                         ]
                     ),
                     padding=ft.Padding(12, 10, 12, 10),
-                    border_radius=8,
+                    border_radius=12,
                     bgcolor=ft.Colors.with_opacity(0.04, ft.Colors.BLUE),
                 )
                 for w in sorted(data["water"], key=lambda w: w["date"], reverse=True)[:7]
-            ] or [ft.Text("Истории пока нет", color=ft.Colors.GREY)],
+            ] or [ft.Text("Истории пока нет", color=ft.Colors.ON_SURFACE_VARIANT)],
             spacing=8,
         )
 
         self.controls = [
-            ft.Text("Вода", size=32, weight=ft.FontWeight.BOLD),
-            ft.Text("Цель: 8 стаканов в день", size=14, color=ft.Colors.GREY),
+            ft.Text("Вода", size=28, weight=ft.FontWeight.W_700),
+            ft.Text("Цель: 8 стаканов в день", size=14, color=ft.Colors.ON_SURFACE_VARIANT),
             ft.Container(
                 content=ft.Column(
                     [
                         ft.Text(f"{count}/{GOAL}", size=56, weight=ft.FontWeight.BOLD, text_align=ft.TextAlign.CENTER),
-                        ft.ProgressBar(value=progress, bar_height=10, border_radius=8, color=ft.Colors.BLUE),
+                        ft.ProgressBar(value=progress, bar_height=10, border_radius=12, color=ft.Colors.BLUE),
                         marks,
                         ft.Row(
                             [
-                                ft.ElevatedButton("+1 стакан", on_click=self.add, height=44),
+                                ft.FilledButton("+1 стакан", on_click=self.add, height=44),
                                 ft.OutlinedButton("-1", on_click=self.remove, height=44),
                             ],
                             alignment=ft.MainAxisAlignment.CENTER,
@@ -76,7 +76,7 @@ class WaterPage(ft.Column):
                     spacing=16,
                 ),
                 padding=20,
-                border_radius=8,
+                border_radius=12,
                 bgcolor=ft.Colors.with_opacity(0.06, ft.Colors.BLUE),
             ),
             ft.Text("История", size=18, weight=ft.FontWeight.BOLD),

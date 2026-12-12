@@ -59,6 +59,99 @@ def check_storage_roundtrip():
             storage.FILE = old_file
 
 
+def check_backup_and_restore():
+    """Section 5 of the brief: backup, corrupt file, export and restore."""
+    old_file, old_problem = storage.FILE, storage.LAST_PROBLEM
+    with tempfile.TemporaryDirectory() as directory:
+        storage.FILE = os.path.join(directory, "data.json")
+        try:
+            data = storage.load()
+            data["diary"].insert(0, {"date": "2026-12-12 10:00", "mood": "🙂", "text": "Тест копии", "tags": []})
+            data["habits"].append({"name": "Зарядка", "streak": 1, "days": {"2026-12-12": True}})
+            storage.save(data)
+            assert os.path.exists(storage.backup_file())
+            exported = storage.export_bytes()
+
+            # Clean start: restore the exported copy.
+            os.remove(storage.FILE)
+            os.remove(storage.backup_file())
+            assert storage.load()["diary"] == []
+            restored = storage.restore(exported)
+            assert restored["diary"][0]["text"] == "Тест копии"
+            assert storage.load()["habits"][0]["name"] == "Зарядка"
+
+            # An invalid copy changes nothing.
+            for bad in (b"not json", b'{"app": "SelfDev", "format": 1, "data": {"diary": "x"}}',
+                        b'[1, 2]', b'{"hello": 1}', b'{"sleep": [{"date": "2026-01-01"}]}'):
+                try:
+                    storage.restore(bad)
+                except storage.InvalidData:
+                    pass
+                else:
+                    raise AssertionError(f"invalid copy accepted: {bad!r}")
+            assert storage.load()["diary"][0]["text"] == "Тест копии"
+
+            # Plain old data.json files can be restored too.
+            storage.restore(b'{"habits": [], "diary": [], "sleep": [{"date": "2026-01-01", "hours": 7}]}')
+            assert storage.load()["sleep"][0]["hours"] == 7
+            storage.restore(exported)
+
+            # A corrupt main file: the original is kept, records come from the backup.
+            with open(storage.FILE, "w", encoding="utf-8") as f:
+                f.write('{"diary": [ broken')
+            storage.LAST_PROBLEM = None
+            data = storage.load()
+            problem = storage.LAST_PROBLEM
+            assert problem and problem["kind"] == "restored"
+            assert data["diary"][0]["text"] == "Тест копии"
+            with open(problem["corrupt_copy"], encoding="utf-8") as f:
+                assert f.read() == '{"diary": [ broken'
+            # Saving after that does not lose the original file.
+            storage.save(data)
+            assert os.path.exists(problem["corrupt_copy"])
+
+            # No backup either: empty start, original still kept.
+            with open(storage.FILE, "w", encoding="utf-8") as f:
+                f.write("garbage")
+            os.remove(storage.backup_file())
+            storage.LAST_PROBLEM = None
+            assert storage.load()["diary"] == []
+            assert storage.LAST_PROBLEM["kind"] == "reset"
+            with open(storage.LAST_PROBLEM["corrupt_copy"], encoding="utf-8") as f:
+                assert f.read() == "garbage"
+        finally:
+            storage.FILE, storage.LAST_PROBLEM = old_file, old_problem
+
+
+def check_restart_persistence():
+    """Sleep 7.5 h and a finished focus block survive a restart (real files)."""
+    from pages import dashboard, pomodoro, sleep
+
+    old_file = storage.FILE
+    with tempfile.TemporaryDirectory() as directory:
+        storage.FILE = os.path.join(directory, "data.json")
+        try:
+            page = sleep.SleepPage()
+            page.hours.value = 7.5
+            page.save_entry(None)
+            pomodoro.record_focus_session()
+            # "Restart": new screens read everything back from disk.
+            again = sleep.SleepPage()
+            assert again.history.controls[0].content.controls[0].controls[1].value == "7 ч 30 мин"
+            home = dashboard.DashboardPage(lambda page: None)
+            assert home.cards[3].content.controls[1].value == "7 ч 30 мин"
+            assert home.focus_card.content.controls[1].value == "1"
+            assert pomodoro.PomodoroPage().sessions_text.value == "Фокус-сессий сегодня: 1"
+        finally:
+            storage.FILE = old_file
+
+
+def check_sleep_format():
+    assert storage.format_hours(7.5) == "7 ч 30 мин"
+    assert storage.format_hours(7) == "7 ч"
+    assert storage.format_hours(0.5) == "30 мин"
+
+
 def check_navigation():
     import main as app
 
@@ -84,8 +177,10 @@ def check_navigation():
         page = TestPage(platform=platform, width=width, web=False, window=SimpleNamespace())
         app.main(page)
         header, body, navigation = page.root.content.controls
-        sidebar, content = body.controls
-        assert len(page.drawer.controls) == 18
+        sidebar, stack = body.controls
+        pattern, content = stack.controls
+        assert len(page.drawer.controls) == 19
+        assert pattern.visible
         assert isinstance(content.content, app.DashboardPage)
         assert navigation.visible == (width < 760)
         assert header.visible == navigation.visible
@@ -96,11 +191,12 @@ def check_navigation():
         navigation.selected_index = 4
         asyncio.run(navigation.on_change(SimpleNamespace(control=navigation)))
         assert page.drawer_open and navigation.selected_index == 1
-        for index in range(18):
+        for index in range(19):
             page.drawer.selected_index = index
             asyncio.run(page.drawer.on_change(SimpleNamespace(control=page.drawer)))
             assert not page.drawer_open
-            assert header.controls[1].value == page.drawer.controls[index].label
+            assert header.content.controls[1].value == page.drawer.controls[index].label
+            assert pattern.visible == (index == 0)
         if platform == ft.PagePlatform.WINDOWS:
             page.width = 600
             page.on_resize(None)
@@ -128,11 +224,27 @@ async def check_pomodoro(timer):
         await asyncio.sleep(0.15)
         assert 0 < remaining <= 1 and timer.seconds == remaining
         assert not timer.running and timer.pause_btn.disabled
+        assert timer.start_btn.content == "Продолжить" and not timer.frame.running
         await timer.start_btn.on_click(None)
+        assert timer.frame.running
         await asyncio.wait_for(timer._timer_task, timeout=3)
         assert timer.display.value == "00:00"
         assert timer.sessions == 1 and not timer.running
+        assert timer.sessions_text.value == "Фокус-сессий сегодня: 1"
         await timer.start_btn.on_click(None)
+        assert timer.sessions == 1 and not timer.running
+
+        # A finished break does not count as a focus session.
+        timer.set_mode("short")
+        timer.seconds = timer.total_seconds = 0.2
+        await timer.start_btn.on_click(None)
+        await asyncio.wait_for(timer._timer_task, timeout=3)
+        assert timer.sessions == 1
+
+        # Reset of an unfinished focus block does not count either.
+        timer.set_mode("focus")
+        await timer.start_btn.on_click(None)
+        await timer.reset_btn.on_click(None)
         assert timer.sessions == 1 and not timer.running
 
         await timer.reset_btn.on_click(None)
@@ -143,13 +255,62 @@ async def check_pomodoro(timer):
         assert timer.display.value == "05:00" and not timer.running
 
 
+def check_home_and_habits(dashboard, habits, settings):
+    saved = deepcopy(SAMPLE)
+    # Empty home shows "Добавить первую задачу", which opens the task form.
+    SAMPLE["schedule"] = []
+    home = dashboard.DashboardPage(lambda page: None)
+    texts = []
+
+    def walk(control):
+        for attr in ("content", "controls"):
+            value = getattr(control, attr, None)
+            for child in value if isinstance(value, list) else [value]:
+                if isinstance(child, str):
+                    texts.append(child)
+                elif child is not None:
+                    walk(child)
+
+    walk(home)
+    assert "Добавить первую задачу" in texts
+    home.open_task_dialog()
+    home.task_form.task_field.value = ""
+    assert home.task_form.add(None) is False and home.task_form.task_field.error
+    home.task_form.task_field.value = "Первая задача"
+    home.task_form.date_field.value = datetime.now().date().isoformat()
+    assert home.task_form.add(None) is True
+    assert SAMPLE["schedule"][-1]["text"] == "Первая задача"
+    assert home.tasks_card.content.controls[0].controls[1].content.value == "0 из 1"
+    home.toggle(len(SAMPLE["schedule"]) - 1, True)
+    assert SAMPLE["schedule"][-1]["done"] is True
+    assert home.tasks_card.content.controls[0].controls[1].content.value == "1 из 1"
+
+    # Mark a habit from the habits screen.
+    page = habits.HabitsPage()
+    page.toggle(0)
+    today = datetime.now().date().isoformat()
+    assert SAMPLE["habits"][0]["days"][today] is True
+    assert SAMPLE["habits"][0]["streak"] >= 1
+
+    # Restore screen: a bad file keeps the records and shows an error.
+    screen = settings.SettingsPage()
+    with patch.object(settings.storage, "restore", side_effect=settings.storage.InvalidData("плохой файл")):
+        assert screen.restore_bytes(b"{}", "bad.json") is False
+    assert "не изменены" in screen.status.value and screen.status_box.visible
+    SAMPLE.clear()
+    SAMPLE.update(saved)
+
+
 def main():
     check_storage_roundtrip()
+    check_backup_and_restore()
+    check_sleep_format()
+    check_restart_persistence()
 
     from pages import (
         achievments, alarms, balance, books, breathing, burnout,
         calendar_page, dashboard, diary, goals, habits, install, mood_chart,
-        pomodoro, quotes, schedule, sleep, water,
+        pomodoro, quotes, schedule, settings, sleep, water,
     )
 
     modules = [
@@ -178,9 +339,16 @@ def main():
         quotes.QuotesPage(),
         alarms.AlarmsPage(fired_alarms.append, use_desktop_notifications=False),
         achievments.AchievementsPage(),
+        settings.SettingsPage(),
         install.InstallPage(),
     ]
     asyncio.run(check_pomodoro(pages[1]))
+    # After a restart the counter is read back from storage.
+    assert pomodoro.PomodoroPage().sessions_text.value == "Фокус-сессий сегодня: 1"
+    yesterday = "2000-01-01"
+    pomodoro.record_focus_session(yesterday)
+    assert pomodoro.focus_sessions("2000-01-02") == 0  # a new day starts at zero
+    assert SAMPLE["pomodoro"][yesterday] == 1 and pomodoro.focus_sessions() == 1
     pages[10].draw_wheel()
     assert pages[10].wheel_container.content is not None
     pages[13].give_tip(None)
@@ -196,13 +364,13 @@ def main():
     pages[2].date_field.value = "2026-08-26"
     pages[2].reminder_field.value = "25:00"
     pages[2].add(None)
-    assert pages[2].reminder_field.error_text
+    assert pages[2].reminder_field.error
     pages[2].reminder_field.value = "9:30"
     pages[2].add(None)
     assert any(item["text"] == "Новая задача" and item["reminder"] == "09:30" for item in SAMPLE["schedule"])
     pages[2].task_field.value = ""
     pages[2].add(None)
-    assert pages[2].task_field.error_text
+    assert pages[2].task_field.error
     pages[4].goal_field.value = "Новая цель"
     pages[4].deadline.value = "2026-08-26"
     pages[4].add(None)
@@ -210,7 +378,7 @@ def main():
     pages[4].goal_field.value = "Плохая дата"
     pages[4].deadline.value = "2026-99-99"
     pages[4].add(None)
-    assert pages[4].deadline.error_text
+    assert pages[4].deadline.error
     goal_idx = next(i for i, item in enumerate(SAMPLE["goals"]) if item["text"] == "Новая цель")
     pages[4].toggle(goal_idx, True)
     assert SAMPLE["goals"][goal_idx]["done"] is True
@@ -218,7 +386,7 @@ def main():
     assert len(pages[3].items.controls) >= 2
     pages[9].title_f.value = ""
     pages[9].add(None)
-    assert pages[9].title_f.error_text
+    assert pages[9].title_f.error
     pages[9].title_f.value = "Новая книга"
     pages[9].total_f.value = "20"
     pages[9].add(None)
@@ -234,10 +402,10 @@ def main():
     assert before == after
     pages[5].name_field.value = ""
     pages[5].add(None)
-    assert pages[5].name_field.error_text
+    assert pages[5].name_field.error
     pages[8].text_field.value = ""
     pages[8].save_entry(None)
-    assert pages[8].text_field.error_text
+    assert pages[8].text_field.error
     assert not pages[8].feedback.visible
     pages[8].set_mood(4)
     assert sum(button.selected for button in pages[8].mood_buttons) == 1
@@ -247,7 +415,7 @@ def main():
     assert SAMPLE["diary"][0]["mood"] == "😊"
     assert SAMPLE["diary"][0]["tags"] == ["работа", "прогулка"]
     assert pages[8].feedback.visible and not pages[8].text_field.value
-    assert not pages[8].text_field.error_text
+    assert not pages[8].text_field.error
     completed = SAMPLE["breathing_sessions"]
     with patch.object(breathing.asyncio, "sleep", new_callable=AsyncMock) as delay:
         asyncio.run(pages[12]._cycle())
@@ -271,17 +439,27 @@ def main():
         assert quote_page._last_quote[2] == topic
     pages[7].date_field.value = "bad"
     pages[7].save_entry(None)
-    assert pages[7].date_field.error_text
+    assert pages[7].date_field.error
     pages[7].date_field.value = "2026-08-26"
+    pages[7].hours.value = 7.5
+    pages[7]._hours_changed(None)
+    assert pages[7].hours_label.value == "7 ч 30 мин"
     pages[7].save_entry(None)
-    assert any(item["date"] == "2026-08-26" for item in SAMPLE["sleep"])
+    assert SAMPLE["sleep"][0] == {"date": "2026-08-26", "hours": 7.5, "quality": 3}
+    assert pages[7].saved.visible
+    history_texts = [c.content.controls[0].controls[1].value for c in pages[7].history.controls]
+    assert history_texts[0] == "7 ч 30 мин" and "7 ч" in history_texts  # old whole-hour record still opens
+    home = dashboard.DashboardPage(lambda page: None)
+    sleep_tile = home.cards[3].content.controls[1].value
+    assert sleep_tile == "7 ч 30 мин", sleep_tile
     for time in ("7:30", "8:15"):
         pages[7].alarm_field.value = time
         pages[7].save_alarm(None)
     wake_up = [alarm for alarm in SAMPLE["alarms"] if alarm["label"] == "Пробуждение"]
     assert wake_up == [{"time": "08:15", "label": "Пробуждение"}]
+    check_home_and_habits(dashboard, habits, settings)
     check_navigation()
-    print(f"OK: {len(pages)} pages, mobile and desktop navigation")
+    print(f"OK: {len(pages)} pages, backup/restore, sleep, focus stats, mobile and desktop navigation")
 
 
 if __name__ == "__main__":

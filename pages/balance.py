@@ -35,10 +35,10 @@ class BalancePage(ft.Column):
             ]))
 
         self.controls = [
-            ft.Text("Колесо баланса ", size=28, weight=ft.FontWeight.BOLD),
-            ft.Text("Оцени каждую сферу жизни от 0 до 10", size=14, color=ft.Colors.GREY),
+            ft.Text("Колесо баланса ", size=28, weight=ft.FontWeight.W_700),
+            ft.Text("Оцени каждую сферу жизни от 0 до 10", size=14, color=ft.Colors.ON_SURFACE_VARIANT),
             sliders_col,
-            ft.ElevatedButton("Сохранить и построить колесо", on_click=self.save, height=48),
+            ft.FilledButton("Сохранить и построить колесо", on_click=self.save, height=48),
             self.wheel_container,  # Используем уже созданный контейнер
         ]
         self.load()

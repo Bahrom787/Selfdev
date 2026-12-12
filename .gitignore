@@ -9,5 +9,9 @@ env/
 *.log
 data.json
 data.json.tmp
+data.backup.json
+data.backup.json.tmp
+data.corrupt-*.json
+selfdev-backup-*.json
 .flet/
 /build/

@@ -5,7 +5,7 @@ class InstallPage(ft.Column):
     def __init__(self):
         super().__init__(expand=True, scroll=ft.ScrollMode.AUTO, spacing=12)
         self.controls = [
-            ft.Text("Установка SelfDev", size=28, weight=ft.FontWeight.BOLD),
+            ft.Text("Установка SelfDev", size=28, weight=ft.FontWeight.W_700),
             ft.Text("Публичные ссылки на загрузку пока отсутствуют."),
             self._platform("Android", ft.Icons.ANDROID, "flet build apk", "Для Google Play: flet build aab"),
             self._platform("iPhone / iPad", ft.Icons.PHONE_IPHONE, "flet build ipa",

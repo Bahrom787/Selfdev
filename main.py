@@ -1,5 +1,7 @@
 import flet as ft
 
+import storage
+import ui
 from pages.achievments import AchievementsPage
 from pages.alarms import AlarmsPage
 from pages.balance import BalancePage
@@ -16,27 +18,38 @@ from pages.mood_chart import MoodChartPage
 from pages.pomodoro import PomodoroPage
 from pages.quotes import QuotesPage
 from pages.schedule import SchedulePage
+from pages.settings import SettingsPage
 from pages.sleep import SleepPage
 from pages.water import WaterPage
 from storage import load, save
 
+LIGHT_THEME = ui.theme(ui.LIGHT_SCHEME)
+DARK_THEME = ui.theme(ui.DARK_SCHEME)
 
-LIGHT_THEME = ft.Theme(
-    color_scheme=ft.ColorScheme(
-        primary=ft.Colors.TEAL_700,
-        secondary=ft.Colors.AMBER_600,
-        surface=ft.Colors.GREY_50,
-    ),
-    font_family="Inter",
-)
-DARK_THEME = ft.Theme(
-    color_scheme=ft.ColorScheme(
-        primary=ft.Colors.TEAL_300,
-        secondary=ft.Colors.AMBER_300,
-        surface="#172023",
-    ),
-    font_family="Inter",
-)
+# (title, icon) in menu order. The bottom bar on phones shows Home, Tasks, Habits, Diary.
+SECTIONS = [
+    ("Главная", ft.Icons.SPACE_DASHBOARD_OUTLINED),
+    ("Pomodoro", ft.Icons.TIMER_OUTLINED),
+    ("Задачи", ft.Icons.CHECKLIST),
+    ("Календарь", ft.Icons.CALENDAR_MONTH_OUTLINED),
+    ("Цели", ft.Icons.FLAG_OUTLINED),
+    ("Привычки", ft.Icons.REPEAT),
+    ("Вода", ft.Icons.WATER_DROP_OUTLINED),
+    ("Сон", ft.Icons.BEDTIME_OUTLINED),
+    ("Дневник", ft.Icons.EDIT_NOTE),
+    ("Книги", ft.Icons.MENU_BOOK_OUTLINED),
+    ("Баланс", ft.Icons.DONUT_LARGE),
+    ("Настроение", ft.Icons.MOOD),
+    ("Дыхание", ft.Icons.AIR),
+    ("Анти-выгорание", ft.Icons.SPA_OUTLINED),
+    ("Цитаты", ft.Icons.FORMAT_QUOTE),
+    ("Будильники", ft.Icons.ALARM),
+    ("Достижения", ft.Icons.EMOJI_EVENTS_OUTLINED),
+    ("Настройки", ft.Icons.SETTINGS_OUTLINED),
+    ("Установить", ft.Icons.DOWNLOAD_OUTLINED),
+]
+QUICK_SECTIONS = (0, 2, 5, 8)
+POMODORO, CALENDAR, SLEEP, MOOD, QUOTES, ALARMS, ACHIEVEMENTS, SETTINGS = 1, 3, 7, 11, 14, 15, 16, 17
 
 
 def main(page: ft.Page):
@@ -45,116 +58,103 @@ def main(page: ft.Page):
     if not mobile and not page.web:
         page.window.width = 1180
         page.window.height = 820
-        page.window.min_width = 360
+        page.window.min_width = 320
         page.window.min_height = 520
     page.padding = 0
     page.spacing = 0
 
     data = load()
+    ui.set_motion(not data.get("reduce_motion", False))
     page.theme_mode = ft.ThemeMode.DARK if data["theme"] == "dark" else ft.ThemeMode.LIGHT
     page.theme = LIGHT_THEME
     page.dark_theme = DARK_THEME
+    page.bgcolor = ft.Colors.SURFACE
 
     def show_alarm(alarm):
-        page.show_dialog(ft.SnackBar(ft.Text(f"Будильник · {alarm['label']}")))
+        page.show_dialog(ft.SnackBar(ft.Text(f"Будильник · {alarm['label']}"), behavior=ft.SnackBarBehavior.FLOATING))
 
+    nav_items = [title for title, _ in SECTIONS]
     alarms = AlarmsPage(show_alarm, use_desktop_notifications=not mobile and not page.web)
-    content = ft.Container(expand=True)
-    selected_index = 0
-    nav_buttons = []
-    nav_items = [
-        "Главная", "Pomodoro", "Задачи", "Календарь", "Цели", "Привычки",
-        "Вода", "Сон", "Дневник", "Книги", "Баланс", "Настроение",
-        "Дыхание", "Анти-выгорание", "Цитаты", "Будильники",
-        "Достижения", "Установить",
-    ]
-
+    pomodoro = PomodoroPage()
+    settings = SettingsPage(on_motion_change=lambda reduce: refresh_motion(), on_restored=lambda d: restored(d))
     pages = [
-        None, PomodoroPage(), SchedulePage(), CalendarPage(),
+        None, pomodoro, SchedulePage(), CalendarPage(),
         GoalsPage(), HabitsPage(), WaterPage(), SleepPage(),
         DiaryPage(), BooksPage(), BalancePage(), MoodChartPage(),
         BreathingPage(), BurnoutPage(), QuotesPage(), alarms,
-        AchievementsPage(), InstallPage(),
+        AchievementsPage(), settings, InstallPage(),
     ]
+    selected_index = 0
+    content = ft.Container(left=0, top=0, right=0, bottom=0)
+    pattern = ui.GridPattern()
+    pattern_layer = ft.Container(pattern, expand=True, left=0, top=0, right=0, bottom=0,
+                                 ignore_interactions=True)
 
-    def go(page_widget):
-        content.content = page_widget
+    # ------------------------------------------------------------ theme
+    def set_theme(dark):
+        stored = load()
+        stored["theme"] = "dark" if dark else "light"
+        save(stored)
+        page.theme_mode = ft.ThemeMode.DARK if dark else ft.ThemeMode.LIGHT
+        for toggle in toggles:
+            toggle.set_dark(dark)
         page.update()
 
-    def toggle_theme(e):
-        data = load()
-        data["theme"] = "light" if data["theme"] == "dark" else "dark"
-        save(data)
-        page.theme_mode = ft.ThemeMode.DARK if data["theme"] == "dark" else ft.ThemeMode.LIGHT
-        page.update()
+    def toggle_theme(e=None):
+        set_theme(page.theme_mode != ft.ThemeMode.DARK)
 
-    def nav_button(label, index):
-        text = ft.Text(label, size=14, weight=ft.FontWeight.W_600)
+    dark_now = data["theme"] == "dark"
+    toggles = [ui.ThemeToggle(dark_now, lambda e: toggle_theme()) for _ in range(2)]
+
+    # ------------------------------------------------------- side menu
+    nav_buttons = []
+
+    def nav_button(index):
+        title, icon = SECTIONS[index]
+        icon_control = ft.Icon(icon, size=20, color=ui.MUTED)
+        label = ft.Text(title, size=14, weight=ft.FontWeight.W_600, color=ui.MUTED)
         button = ft.Container(
-            content=text,
-            padding=ft.Padding(10, 8, 10, 8),
-            border_radius=8,
+            ft.Row([icon_control, label], spacing=12),
+            padding=ft.Padding(12, 9, 12, 9),
+            border_radius=12,
             ink=True,
             on_click=lambda e: go_index(index),
+            animate=ft.Animation(160, ft.AnimationCurve.EASE_OUT),
+            tooltip=title,
         )
+        button.data = (icon_control, label)
         nav_buttons.append(button)
         return button
 
-    nav_list = ft.Column(
-        [nav_button(label, i) for i, label in enumerate(nav_items)],
-        spacing=5,
-        scroll=ft.ScrollMode.AUTO,
-        expand=True,
-    )
-
     sidebar = ft.Container(
-        width=170,
-        padding=ft.Padding(12, 14, 12, 12),
-        bgcolor=ft.Colors.with_opacity(0.03, ft.Colors.BLACK),
-        border=ft.Border(
-            left=ft.BorderSide(0, ft.Colors.TRANSPARENT),
-            right=ft.BorderSide(1, ft.Colors.GREY_400),
-            top=ft.BorderSide(0, ft.Colors.TRANSPARENT),
-            bottom=ft.BorderSide(0, ft.Colors.TRANSPARENT),
-        ),
+        width=232,
+        padding=ft.Padding(14, 18, 14, 12),
+        bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
+        border=ft.Border(right=ft.BorderSide(1, ui.OUTLINE)),
         content=ft.Column(
             [
-                ft.Text("SelfDev", size=22, weight=ft.FontWeight.BOLD),
-                ft.Text("Личный трекер", size=12),
-                ft.Container(height=8),
-                ft.TextButton("Сменить тему", on_click=toggle_theme, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=8))),
-                ft.Divider(height=12),
-                nav_list,
+                ft.Row([
+                    ft.Container(ft.Icon(ft.Icons.BOLT_ROUNDED, color=ft.Colors.ON_PRIMARY, size=20),
+                                 width=34, height=34, border_radius=10, alignment=ft.Alignment.CENTER,
+                                 gradient=ft.LinearGradient(colors=[ui.PRIMARY, ft.Colors.TEAL_400],
+                                                            begin=ft.Alignment.TOP_LEFT,
+                                                            end=ft.Alignment.BOTTOM_RIGHT)),
+                    ft.Column([ft.Text("SelfDev", size=19, weight=ft.FontWeight.W_800),
+                               ui.muted("Личный трекер", 12)], spacing=0),
+                ], spacing=10),
+                ft.Row([ui.muted("Тема", 13, expand=True), toggles[0]],
+                       vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                ft.Divider(height=8, color=ui.OUTLINE),
+                ft.Column([nav_button(i) for i in range(len(SECTIONS))], spacing=2,
+                          scroll=ft.ScrollMode.AUTO, expand=True),
             ],
             expand=True,
-            spacing=6,
+            spacing=12,
         ),
     )
 
-    def get_page(index):
-        return DashboardPage(go_index) if index == 0 else pages[index]
-
-    def go_index(index):
-        nonlocal selected_index
-        selected_index = index
-        for i, button in enumerate(nav_buttons):
-            active = i == selected_index
-            button.bgcolor = ft.Colors.with_opacity(0.14, ft.Colors.TEAL) if active else None
-        drawer.selected_index = selected_index
-        mobile_title.value = nav_items[selected_index]
-        bottom_nav.selected_index = (
-            quick_sections.index(index) if index in quick_sections else len(quick_sections)
-        )
-        if index == 3:
-            calendar = pages[index]
-            calendar.show_date(calendar.info.value)
-        elif index in (7, 11, 15, 16):
-            pages[index].refresh()
-        go(get_page(index))
-
-    quick_sections = (0, 2, 5, 8)
-
-    async def open_menu(e):
+    # ----------------------------------------------------- phone layout
+    async def open_menu(e=None):
         await page.show_drawer()
 
     async def choose_section(e):
@@ -164,63 +164,165 @@ def main(page: ft.Page):
 
     async def choose_tab(e):
         index = e.control.selected_index
-        if index == len(quick_sections):
+        if index == len(QUICK_SECTIONS):
             e.control.selected_index = (
-                quick_sections.index(selected_index)
-                if selected_index in quick_sections else len(quick_sections)
+                QUICK_SECTIONS.index(selected_index) if selected_index in QUICK_SECTIONS else len(QUICK_SECTIONS)
             )
             page.update()
             await open_menu(e)
         else:
-            go_index(quick_sections[index])
+            go_index(QUICK_SECTIONS[index])
 
     drawer = ft.NavigationDrawer(
         controls=[
-            ft.NavigationDrawerDestination(label=label, icon=ft.Icons.CHEVRON_RIGHT)
-            for label in nav_items
+            ft.NavigationDrawerDestination(label=title, icon=icon) for title, icon in SECTIONS
         ],
         on_change=choose_section,
+        indicator_color=ft.Colors.with_opacity(0.16, ui.PRIMARY),
     )
     page.drawer = drawer
-    mobile_title = ft.Text(expand=True, size=18, weight=ft.FontWeight.BOLD)
-    mobile_header = ft.Row([
-        ft.IconButton(ft.Icons.MENU, tooltip="Все разделы", on_click=open_menu),
-        mobile_title,
-        ft.IconButton(ft.Icons.CONTRAST, tooltip="Сменить тему", on_click=toggle_theme),
-    ])
+    mobile_title = ft.Text(expand=True, size=18, weight=ft.FontWeight.W_700)
+    mobile_header = ft.Container(
+        ft.Row([
+            ft.IconButton(ft.Icons.MENU, tooltip="Все разделы", on_click=open_menu),
+            mobile_title,
+            toggles[1],
+        ], vertical_alignment=ft.CrossAxisAlignment.CENTER),
+        padding=ft.Padding(4, 4, 12, 4),
+        border=ft.Border(bottom=ft.BorderSide(1, ui.OUTLINE)),
+    )
     bottom_nav = ft.NavigationBar(
         destinations=[
-            ft.NavigationBarDestination(icon=icon, label=nav_items[index])
-            for index, icon in zip(
-                quick_sections, (ft.Icons.HOME, ft.Icons.CHECKLIST, ft.Icons.REPEAT, ft.Icons.BOOK)
-            )
+            ft.NavigationBarDestination(icon=SECTIONS[index][1], label=SECTIONS[index][0])
+            for index in QUICK_SECTIONS
         ] + [ft.NavigationBarDestination(icon=ft.Icons.APPS, label="Ещё")],
         on_change=choose_tab,
+        indicator_color=ft.Colors.with_opacity(0.18, ui.PRIMARY),
+        bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
+        height=68,
     )
+
+    # ------------------------------------------------------- navigation
+    def get_page(index):
+        if index == 0:
+            return DashboardPage(go_index, start_focus=start_focus)
+        return pages[index]
+
+    def go_index(index):
+        nonlocal selected_index
+        selected_index = index
+        for i, button in enumerate(nav_buttons):
+            active = i == selected_index
+            icon_control, label = button.data
+            button.bgcolor = ft.Colors.with_opacity(0.14, ui.PRIMARY) if active else None
+            icon_control.color = ui.PRIMARY if active else ui.MUTED
+            label.color = ui.PRIMARY if active else ui.MUTED
+        drawer.selected_index = selected_index
+        mobile_title.value = nav_items[selected_index]
+        bottom_nav.selected_index = (
+            QUICK_SECTIONS.index(index) if index in QUICK_SECTIONS else len(QUICK_SECTIONS)
+        )
+        if index == CALENDAR:
+            calendar = pages[index]
+            calendar.show_date(calendar.info.value)
+        elif index in (POMODORO, SLEEP, MOOD, ALARMS, ACHIEVEMENTS):
+            pages[index].refresh()
+        pattern_layer.visible = index == 0
+        widget = get_page(index)
+        content.content = widget
+        page.update()
+        if isinstance(widget, DashboardPage) and not DashboardPage.revealed:
+            page.run_task(widget.intro)
+
+    def start_focus():
+        go_index(POMODORO)
+        page.run_task(pomodoro.start_focus)
+
+    def refresh_motion():
+        for p in pages:
+            if hasattr(p, "marquee"):
+                p.marquee.static = p.marquee.static or not ui.motion()
+                p.marquee.playing = ui.motion()
+                p.marquee.mode_switch.value = p.marquee.static
+                p.marquee._sync()
+        page.update()
+
+    def restored(_data):
+        for p in pages:
+            if hasattr(p, "refresh") and p is not settings:
+                try:
+                    p.refresh()
+                except Exception:
+                    pass
+        stored = load()
+        dark = stored.get("theme") == "dark"
+        ui.set_motion(not stored.get("reduce_motion", False))
+        settings.motion_switch.value = not ui.motion()
+        page.theme_mode = ft.ThemeMode.DARK if dark else ft.ThemeMode.LIGHT
+        for toggle in toggles:
+            toggle.set_dark(dark)
+        page.update()
 
     def adapt_layout(e=None):
         compact = mobile or (page.width or 1180) < 760
         sidebar.visible = not compact
         mobile_header.visible = compact
         bottom_nav.visible = compact
-        content.padding = ft.Padding.symmetric(
-            horizontal=12 if compact else 24, vertical=8 if compact else 20
-        )
+        content.padding = ft.Padding.symmetric(horizontal=14 if compact else 28, vertical=12 if compact else 24)
         if e is not None:
             page.update()
+
+    async def apply_platform_motion():
+        """Respect the system's reduced-motion setting where Flet reports it."""
+        try:
+            features = await ft.SemanticsService().get_accessibility_features()
+        except Exception:
+            return
+        if features.disable_animations or features.reduce_motion:
+            ui.set_motion(False)
+            settings.motion_switch.value = True
+            refresh_motion()
+
+    def show_load_problem():
+        problem = storage.LAST_PROBLEM
+        if not problem:
+            return
+        settings.show_problem(problem)
+        details = problem["message"]
+        if problem.get("corrupt_copy"):
+            details += f"\n\nИсходный файл сохранён рядом с данными: {problem['corrupt_copy']}"
+
+        def close(e):
+            dialog.open = False
+            page.update()
+
+        def open_settings(e):
+            close(e)
+            go_index(SETTINGS)
+
+        dialog = ft.AlertDialog(
+            icon=ft.Icon(ft.Icons.WARNING_AMBER_ROUNDED, color=ft.Colors.ERROR),
+            title=ft.Text("Данные не прочитались"),
+            content=ft.Text(details),
+            actions=[ui.quiet_button("Понятно", close),
+                     ui.primary_button("Восстановить из копии", open_settings, ft.Icons.RESTORE)],
+        )
+        page.show_dialog(dialog)
 
     page.on_resize = adapt_layout
     adapt_layout()
     page.add(ft.SafeArea(
         ft.Column([
             mobile_header,
-            ft.Row([sidebar, content], expand=True, spacing=0),
+            ft.Row([sidebar, ft.Stack([pattern_layer, content], expand=True)], expand=True, spacing=0),
             bottom_nav,
         ], spacing=0, expand=True),
         expand=True,
     ))
     go_index(0)
+    show_load_problem()
     alarm_task = page.run_task(alarms.watch)
+    page.run_task(apply_platform_motion)
     page.on_close = lambda e: alarm_task.cancel()
 
 

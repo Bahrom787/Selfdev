@@ -2,64 +2,93 @@ from datetime import datetime
 
 import flet as ft
 
-from storage import load, save
+import ui
+from storage import format_hours, load, save
 from ui import update_if_mounted
+
+
+def half_hours(value):
+    """Round a slider value to the nearest half hour (7.5 stays 7.5)."""
+    return round(float(value) * 2) / 2
 
 
 class SleepPage(ft.Column):
     def __init__(self):
-        super().__init__(expand=True, scroll=ft.ScrollMode.AUTO, spacing=16)
-        self.date_field = ft.TextField(label="Дата YYYY-MM-DD", value=datetime.now().strftime("%Y-%m-%d"), border_radius=8)
-        self.hours = ft.Slider(min=0, max=12, divisions=24, label="{value} ч", value=7)
-        self.quality = ft.Slider(min=1, max=5, divisions=4, label="{value}", value=3)
-        self.alarm_field = ft.TextField(label="Время пробуждения HH:MM", border_radius=8)
+        super().__init__(expand=True, scroll=ft.ScrollMode.AUTO, spacing=ui.GAP)
+        self.date_field = ui.field("Дата", value=datetime.now().strftime("%Y-%m-%d"), helper="ГГГГ-ММ-ДД")
+        self.hours_label = ft.Text("7 ч", size=22, weight=ft.FontWeight.W_700, color=ui.PRIMARY)
+        self.hours = ft.Slider(min=0, max=12, divisions=24, value=7, label="{value} ч",
+                               active_color=ui.PRIMARY, on_change=self._hours_changed)
+        self.quality = ft.Slider(min=1, max=5, divisions=4, label="{value}", value=3, active_color=ui.PRIMARY)
+        self.alarm_field = ui.field("Время пробуждения", hint_text="07:30", helper="ЧЧ:ММ")
+        self.saved = ui.SavedNote("Сон записан")
+        self.alarm_saved = ui.SavedNote("Будильник сохранён")
         self.history = ft.Column(spacing=10)
         self.controls = [
-            ft.Text("Сон", size=32, weight=ft.FontWeight.BOLD),
-            ft.Text("Фиксируй часы и качество, чтобы видеть восстановление", size=14, color=ft.Colors.GREY),
-            ft.Container(
-                content=ft.Column(
-                    [
-                        self.date_field,
-                        ft.Text("Часы сна", weight=ft.FontWeight.W_600),
-                        self.hours,
-                        ft.Text("Качество сна", weight=ft.FontWeight.W_600),
-                        self.quality,
-                        ft.ElevatedButton("Сохранить", on_click=self.save_entry, height=44),
-                    ],
-                    spacing=12,
-                ),
-                padding=18,
-                border_radius=8,
-                bgcolor=ft.Colors.with_opacity(0.05, ft.Colors.PURPLE),
+            ui.heading("Сон", "Фиксируй часы и качество, чтобы видеть восстановление"),
+            ft.ResponsiveRow(
+                [
+                    ui.card(ft.Column(
+                        [
+                            self.date_field,
+                            ft.Row([ft.Text("Длительность", weight=ft.FontWeight.W_600, expand=True), self.hours_label]),
+                            self.hours,
+                            ft.Text("Качество сна", weight=ft.FontWeight.W_600),
+                            self.quality,
+                            ft.Row([ui.primary_button("Сохранить", self.save_entry, ft.Icons.CHECK), self.saved],
+                                   wrap=True, spacing=12),
+                        ],
+                        spacing=10,
+                    ), col={"xs": 12, "md": 7}),
+                    ui.card(ft.Column(
+                        [
+                            ft.Row([ft.Icon(ft.Icons.ALARM, color=ui.PRIMARY),
+                                    ft.Text("Будильник пробуждения", weight=ft.FontWeight.W_700)]),
+                            ft.Container(
+                                ft.Row([ft.Icon(ft.Icons.INFO_OUTLINE, size=18, color=ui.MUTED),
+                                        ui.muted("На телефоне будильник напомнит о себе, только пока SelfDev открыт. "
+                                                 "Звонка при закрытом приложении нет.", 13, expand=True)],
+                                       vertical_alignment=ft.CrossAxisAlignment.START, spacing=8),
+                                padding=12, border_radius=12,
+                                bgcolor=ft.Colors.with_opacity(0.06, ft.Colors.ON_SURFACE),
+                            ),
+                            self.alarm_field,
+                            ft.Row([ui.secondary_button("Сохранить будильник", self.save_alarm, ft.Icons.ALARM_ADD),
+                                    self.alarm_saved], wrap=True, spacing=12),
+                        ],
+                        spacing=12,
+                    ), col={"xs": 12, "md": 5}),
+                ],
+                spacing=ui.GAP, run_spacing=ui.GAP,
             ),
-            ft.Container(
-                content=ft.Column([
-                    ft.Text("Будильник пробуждения", weight=ft.FontWeight.W_600),
-                    self.alarm_field,
-                    ft.ElevatedButton("Сохранить будильник", on_click=self.save_alarm, height=44),
-                ], spacing=10),
-                padding=18,
-                border_radius=8,
-                bgcolor=ft.Colors.with_opacity(0.05, ft.Colors.PURPLE),
-            ),
-            ft.Text("История", size=18, weight=ft.FontWeight.BOLD),
+            ui.section_title("История"),
             self.history,
         ]
         self.refresh()
+
+    def _hours_changed(self, e):
+        self.hours_label.value = format_hours(half_hours(self.hours.value))
+        update_if_mounted(self.hours_label)
 
     def save_entry(self, e):
         date_value = (self.date_field.value or "").strip()
         try:
             datetime.strptime(date_value, "%Y-%m-%d")
         except ValueError:
-            self.date_field.error_text = "Формат YYYY-MM-DD"
+            self.date_field.error = "Формат ГГГГ-ММ-ДД, например 2026-12-31"
+            self.saved.hide()
             update_if_mounted(self)
             return
+        hours = half_hours(self.hours.value)
         data = load()
-        data["sleep"].insert(0, {"date": date_value, "hours": int(self.hours.value), "quality": int(self.quality.value)})
+        data["sleep"].insert(0, {
+            "date": date_value,
+            "hours": int(hours) if hours.is_integer() else hours,
+            "quality": int(self.quality.value),
+        })
         save(data)
-        self.date_field.error_text = None
+        self.date_field.error = None
+        self.saved.show()
         self.refresh()
 
     def save_alarm(self, e):
@@ -67,7 +96,8 @@ class SleepPage(ft.Column):
         try:
             alarm_time = datetime.strptime(value, "%H:%M").strftime("%H:%M")
         except ValueError:
-            self.alarm_field.error_text = "Формат HH:MM"
+            self.alarm_field.error = "Формат ЧЧ:ММ, например 07:30"
+            self.alarm_saved.hide()
             update_if_mounted(self)
             return
         data = load()
@@ -78,7 +108,8 @@ class SleepPage(ft.Column):
             alarm["time"] = alarm_time
         save(data)
         self.alarm_field.value = alarm_time
-        self.alarm_field.error_text = None
+        self.alarm_field.error = None
+        self.alarm_saved.show()
         update_if_mounted(self)
 
     def refresh(self):
@@ -86,30 +117,29 @@ class SleepPage(ft.Column):
         self.alarm_field.value = next(
             (item["time"] for item in data["alarms"] if item.get("label") == "Пробуждение"), "",
         )
+        self._hours_changed(None)
         self.history.controls.clear()
         if not data["sleep"]:
-            self.history.controls.append(ft.Text("Истории сна пока нет", color=ft.Colors.GREY))
+            self.history.controls.append(ui.empty_state(ft.Icons.BEDTIME_OUTLINED, "Истории сна пока нет"))
         for item in data["sleep"][:14]:
-            quality = int(item["quality"])
-            color = ft.Colors.GREEN if item["hours"] >= 7 else ft.Colors.ORANGE if item["hours"] >= 6 else ft.Colors.RED
+            hours = float(item["hours"])
+            quality = int(item.get("quality", 3))
+            color = ui.PRIMARY if hours >= 7 else ui.ACCENT if hours >= 6 else ft.Colors.ERROR
             self.history.controls.append(
-                ft.Container(
-                    content=ft.Column(
+                ui.card(
+                    ft.Column(
                         [
-                            ft.Row(
-                                [
-                                    ft.Text(item["date"], expand=True, weight=ft.FontWeight.W_600),
-                                    ft.Text(f"{item['hours']} ч", color=color, weight=ft.FontWeight.BOLD),
-                                ]
-                            ),
-                            ft.ProgressBar(value=quality / 5, bar_height=8, border_radius=8, color=ft.Colors.PURPLE),
-                            ft.Text(f"Качество: {quality}/5", size=12, color=ft.Colors.GREY),
+                            ft.Row([
+                                ft.Text(item["date"], expand=True, weight=ft.FontWeight.W_600),
+                                ft.Text(format_hours(hours), color=color, weight=ft.FontWeight.W_700),
+                            ]),
+                            ft.ProgressBar(value=quality / 5, bar_height=6, border_radius=6, color=ui.PRIMARY,
+                                           bgcolor=ft.Colors.with_opacity(0.12, ui.PRIMARY)),
+                            ui.muted(f"Качество: {quality} из 5", 12),
                         ],
                         spacing=8,
                     ),
                     padding=14,
-                    border_radius=8,
-                    bgcolor=ft.Colors.with_opacity(0.04, ft.Colors.PURPLE),
                 )
             )
         update_if_mounted(self)

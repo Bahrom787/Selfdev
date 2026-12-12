@@ -13,9 +13,9 @@ class CalendarPage(ft.Column):
         self.date_picker = ft.DatePicker(on_change=self._date_changed)
         self.items = ft.Column(spacing=10)
         self.controls = [
-            ft.Text("Календарь", size=32, weight=ft.FontWeight.BOLD),
-            ft.Text("Задачи и цели по выбранной дате", size=14, color=ft.Colors.GREY),
-            ft.ElevatedButton("Выбрать дату", on_click=self.open_date_picker, height=44),
+            ft.Text("Календарь", size=28, weight=ft.FontWeight.W_700),
+            ft.Text("Задачи и цели по выбранной дате", size=14, color=ft.Colors.ON_SURFACE_VARIANT),
+            ft.FilledButton("Выбрать дату", on_click=self.open_date_picker, height=44),
             self.info,
             self.items,
         ]
@@ -39,7 +39,7 @@ class CalendarPage(ft.Column):
         for goal in goals:
             self.items.controls.append(self._item("Цель", goal["text"], "Готово" if goal.get("done") else "Активна", ft.Colors.AMBER))
         if not tasks and not goals:
-            self.items.controls.append(ft.Text("На эту дату ничего нет", color=ft.Colors.GREY))
+            self.items.controls.append(ft.Text("На эту дату ничего нет", color=ft.Colors.ON_SURFACE_VARIANT))
         update_if_mounted(self)
 
     def _item(self, title, text, state, color):
@@ -48,7 +48,7 @@ class CalendarPage(ft.Column):
                 [
                     ft.Column(
                         [
-                            ft.Text(title, size=12, color=ft.Colors.GREY),
+                            ft.Text(title, size=12, color=ft.Colors.ON_SURFACE_VARIANT),
                             ft.Text(text, size=16, weight=ft.FontWeight.W_600),
                         ],
                         spacing=2,
@@ -58,6 +58,6 @@ class CalendarPage(ft.Column):
                 ]
             ),
             padding=14,
-            border_radius=8,
+            border_radius=12,
             bgcolor=ft.Colors.with_opacity(0.06, color),
         )
