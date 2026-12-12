@@ -2,7 +2,10 @@ import asyncio
 from datetime import datetime
 
 import flet as ft
-from plyer import notification
+try:  # desktop notifications; not available in the browser build
+    from plyer import notification
+except Exception:  # pragma: no cover - depends on the platform
+    notification = None
 
 from storage import load, save
 from ui import update_if_mounted

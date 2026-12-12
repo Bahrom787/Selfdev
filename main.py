@@ -1,6 +1,7 @@
 import flet as ft
 
 import storage
+import web_store
 import ui
 from pages.achievments import AchievementsPage
 from pages.alarms import AlarmsPage
@@ -326,5 +327,13 @@ def main(page: ft.Page):
     page.on_close = lambda e: alarm_task.cancel()
 
 
+async def web_main(page: ft.Page):
+    """Browser build: bring back the data saved in this browser, then start."""
+    prefs = page.shared_preferences
+    await web_store.restore_files(prefs)
+    web_store.attach(page, prefs)
+    main(page)
+
+
 if __name__ == "__main__":
-    ft.run(main, assets_dir="assets")
+    ft.run(web_main if web_store.IS_BROWSER else main, assets_dir="assets")

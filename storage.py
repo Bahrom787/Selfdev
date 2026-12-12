@@ -16,6 +16,8 @@ from datetime import datetime
 FILE = os.path.join(os.environ.get("FLET_APP_STORAGE_DATA", ""), "data.json")
 _LOCK = threading.RLock()  # ponytail: process-local JSON lock; use SQLite if multi-process writes matter.
 
+AFTER_SAVE = []  # callbacks run after each successful save (the web build persists to the browser)
+
 EXPORT_APP = "SelfDev"
 EXPORT_FORMAT = 1
 
@@ -131,7 +133,9 @@ def load():
             # The original is safe in its own file, so the main file can be repaired.
             _write(FILE, data)
         LAST_PROBLEM = {"kind": kind, "message": message, "corrupt_copy": corrupt}
-        return data
+    if corrupt:
+        _notify_saved()
+    return data
 
 
 def _write(path, data):
@@ -151,6 +155,15 @@ def save(data):
         _write(FILE, data)
         # The file we just wrote is the latest correct version.
         _write(backup_file(), data)
+    _notify_saved()
+
+
+def _notify_saved():
+    for callback in list(AFTER_SAVE):
+        try:
+            callback()
+        except Exception:  # a failed copy elsewhere must never break saving
+            pass
 
 
 def export_bytes(data=None):

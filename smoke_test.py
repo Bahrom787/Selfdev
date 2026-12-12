@@ -146,6 +146,47 @@ def check_restart_persistence():
             storage.FILE = old_file
 
 
+def check_web_storage():
+    """Web build: records survive a page reload through the browser's storage."""
+    import asyncio
+
+    import web_store
+
+    class FakePrefs(dict):
+        async def get(self, key):
+            return dict.get(self, key)
+
+        async def set(self, key, value):
+            self[key] = value
+            return True
+
+    async def run(prefs):
+        assert await web_store.restore_files(prefs) == []
+        data = storage.load()
+        data["habits"].append({"name": "Бег", "days": {}})
+        storage.save(data)
+        await web_store.persist(prefs)
+        # A reload empties the in-memory file system.
+        os.remove(storage.FILE)
+        os.remove(storage.backup_file())
+        await web_store.restore_files(prefs)
+        assert storage.load()["habits"][0]["name"] == "Бег"
+        # Damaged stored data: the original is kept and the backup is used.
+        prefs["selfdev:data"] = "{broken"
+        await web_store.restore_files(prefs)
+        assert storage.load()["habits"][0]["name"] == "Бег"
+        await web_store.persist(prefs)
+        assert prefs["selfdev:corrupt"] == "{broken"
+
+    old_file, old_problem = storage.FILE, storage.LAST_PROBLEM
+    with tempfile.TemporaryDirectory() as directory:
+        storage.FILE = os.path.join(directory, "data.json")
+        try:
+            asyncio.run(run(FakePrefs()))
+        finally:
+            storage.FILE, storage.LAST_PROBLEM = old_file, old_problem
+
+
 def check_sleep_format():
     assert storage.format_hours(7.5) == "7 ч 30 мин"
     assert storage.format_hours(7) == "7 ч"
@@ -306,6 +347,7 @@ def main():
     check_backup_and_restore()
     check_sleep_format()
     check_restart_persistence()
+    check_web_storage()
 
     from pages import (
         achievments, alarms, balance, books, breathing, burnout,
@@ -459,7 +501,7 @@ def main():
     assert wake_up == [{"time": "08:15", "label": "Пробуждение"}]
     check_home_and_habits(dashboard, habits, settings)
     check_navigation()
-    print(f"OK: {len(pages)} pages, backup/restore, sleep, focus stats, mobile and desktop navigation")
+    print(f"OK: {len(pages)} pages, backup/restore, sleep, focus stats, web storage, mobile and desktop navigation")
 
 
 if __name__ == "__main__":
