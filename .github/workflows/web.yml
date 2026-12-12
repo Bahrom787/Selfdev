@@ -30,12 +30,20 @@ jobs:
       - name: Smoke test
         run: python smoke_test.py
 
-      - name: Build web version
-        run: bash scripts/build_web.sh /Selfdev/
+      - name: Build Flet web version (served at /flet/)
+        run: bash scripts/build_web.sh /Selfdev/flet/
+
+      - name: Assemble site
+        # The fast PWA from web/ is the main site; the Flet build lives under /flet/.
+        run: |
+          mkdir -p site
+          cp -r web/. site/
+          cp -r build/web site/flet
+          touch site/.nojekyll
 
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: build/web
+          path: site
 
   deploy:
     needs: build

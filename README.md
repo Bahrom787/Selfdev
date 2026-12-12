@@ -41,7 +41,9 @@ python smoke_test.py
 
 ### Публикация
 
-После пуша в `main` GitHub Actions (`.github/workflows/pages.yml`) публикует папку `web/` на GitHub Pages. Один раз включите в репозитории: **Settings → Pages → Source: GitHub Actions**. Адрес будет таким: `https://<логин>.github.io/<репозиторий>/`.
+Адрес: **https://bahrom787.github.io/Selfdev/**
+
+После пуша в `main` workflow `.github/workflows/web.yml` прогоняет `smoke_test.py` и собирает сайт: приложение из `web/` открывается в корне, а сборка Flet через `flet publish` доступна по адресу `/flet/`. Если сайт не появился, проверьте **Settings → Pages → Source: GitHub Actions**.
 
 Локальный запуск: `python -m http.server 8000 --directory web`, затем откройте http://localhost:8000.
 
@@ -73,17 +75,9 @@ python smoke_test.py
 
 ### Веб-версия
 
-SelfDev работает в браузере: **https://bahrom787.github.io/Selfdev/**
+Откройте **https://bahrom787.github.io/Selfdev/** и установите как приложение (подробности выше, в разделе «Веб-приложение для iPhone, Android и ПК»).
 
-- **Android:** откройте ссылку в Chrome, меню ⋮ → «Установить приложение».
-- **iPhone:** откройте ссылку в Safari, «Поделиться» → «На экран „Домой“».
-- **Компьютер:** в Chrome или Edge нажмите значок установки в адресной строке.
-
-Записи хранятся в памяти браузера на этом устройстве. Чтобы перенести их на другое устройство, сделайте «Экспортировать резервную копию» в «Настройках» и восстановите её там.
-
-Первое открытие занимает несколько секунд: браузер загружает Python и интерфейс. Потом страница открывается быстрее.
-
-Сайт собирается и публикуется автоматически при каждом изменении ветки `main` (`.github/workflows/web.yml`). Собрать его вручную:
+Сборка Flet для браузера лежит по адресу https://bahrom787.github.io/Selfdev/flet/. Она открывается дольше, потому что браузер загружает Python. Собрать её вручную:
 
 ```bash
 pip install "flet[cli,web]==0.86.5"
