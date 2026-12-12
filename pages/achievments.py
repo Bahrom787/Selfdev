@@ -18,8 +18,7 @@ ACHIEVEMENTS = [
     ("zen", "🧘 Дзен", "Заверши дыхательную сессию", lambda d: d.get("breathing_sessions", 0) >= 1),
 ]
 
-def check_and_unlock(page):
-    data = load()
+def check_and_unlock(data):
     unlocked = {a["id"] for a in data["achievements"]}
     new = []
     for aid, title, _, cond in ACHIEVEMENTS:
@@ -43,13 +42,14 @@ class AchievementsPage(ft.Column):
 
     def refresh(self):
         data = load()
+        check_and_unlock(data)
         unlocked = {a["id"]: a["unlocked_at"][:10] for a in data["achievements"]}
         self.list.controls.clear()
         for aid, title, desc, _ in ACHIEVEMENTS:
             is_unlocked = aid in unlocked
             self.list.controls.append(ft.Container(
                 content=ft.Row([
-                    ft.Text(title if is_unlocked else "🔒", size=28),
+                    ft.Icon(ft.Icons.EMOJI_EVENTS if is_unlocked else ft.Icons.LOCK_OUTLINE, size=24),
                     ft.Column([
                         ft.Text(title, size=16, weight=ft.FontWeight.BOLD,
                                 color=None if is_unlocked else ft.Colors.GREY),

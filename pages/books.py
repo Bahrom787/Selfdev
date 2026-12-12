@@ -7,14 +7,18 @@ STATUSES = {"📖 Читаю": ft.Colors.TEAL, "✅ Прочитано": ft.Colo
 class BooksPage(ft.Column):
     def __init__(self):
         super().__init__(expand=True, scroll=ft.ScrollMode.AUTO)
-        self.title_f = ft.TextField(label="Название", expand=True, border_radius=12)
-        self.author_f = ft.TextField(label="Автор", width=150, border_radius=12)
+        self.title_f = ft.TextField(label="Название", border_radius=12, col={"xs": 12, "md": 5})
+        self.author_f = ft.TextField(label="Автор", border_radius=12, col={"xs": 8, "md": 4})
+        self.total_f = ft.TextField(
+            label="Страниц", border_radius=12, col={"xs": 4, "md": 3},
+            keyboard_type=ft.KeyboardType.NUMBER,
+        )
         self.list = ft.Column(spacing=10)
         self.controls = [
             ft.Text("Книги 📚", size=28, weight=ft.FontWeight.BOLD),
             ft.Text("Знания — самая ценная инвестиция", size=14, color=ft.Colors.GREY),
-            ft.Row([self.title_f, self.author_f,
-                    ft.IconButton(ft.Icons.ADD_CIRCLE, icon_size=32, on_click=self.add)]),
+            ft.ResponsiveRow([self.title_f, self.author_f, self.total_f], run_spacing=8),
+            ft.ElevatedButton("Добавить книгу", icon=ft.Icons.ADD, on_click=self.add),
             ft.Divider(), self.list,
         ]
         self.refresh()
@@ -22,6 +26,8 @@ class BooksPage(ft.Column):
     def refresh(self):
         data = load()
         self.list.controls.clear()
+        if not data["books"]:
+            self.list.controls.append(ft.Text("Книг пока нет", color=ft.Colors.GREY))
         for i, b in enumerate(data["books"]):
             status = b.get("status", "📋 В планах")
             color = STATUSES.get(status, ft.Colors.GREY)
@@ -40,6 +46,7 @@ class BooksPage(ft.Column):
                                 ft.PopupMenuItem("📖 Читаю", on_click=lambda e, idx=i: self.set_status(idx, "📖 Читаю")),
                                 ft.PopupMenuItem("✅ Прочитано", on_click=lambda e, idx=i: self.set_status(idx, "✅ Прочитано")),
                                 ft.PopupMenuItem("📋 В планах", on_click=lambda e, idx=i: self.set_status(idx, "📋 В планах")),
+                                ft.PopupMenuItem("+10 стр.", on_click=lambda e, idx=i: self.add_pages(idx, 10)),
                                 ft.PopupMenuItem("🗑 Удалить", on_click=lambda e, idx=i: self.delete(idx)),
                             ]
                         ),
@@ -56,17 +63,41 @@ class BooksPage(ft.Column):
         update_if_mounted(self)
 
     def add(self, e):
-        if not self.title_f.value: return
+        title = (self.title_f.value or "").strip()
+        if not title:
+            self.title_f.error_text = "Введите название"
+            update_if_mounted(self)
+            return
+        try:
+            total = int(self.total_f.value or 0)
+            if total < 0:
+                raise ValueError
+        except ValueError:
+            self.total_f.error_text = "Только число"
+            update_if_mounted(self)
+            return
         data = load()
-        data["books"].append({"title": self.title_f.value, "author": self.author_f.value,
-                              "status": "📋 В планах", "pages": 0, "total": 0})
+        data["books"].append({"title": title, "author": (self.author_f.value or "").strip(),
+                              "status": "📋 В планах", "pages": 0, "total": total})
         save(data)
-        self.title_f.value = ""; self.author_f.value = ""
+        self.title_f.error_text = None
+        self.total_f.error_text = None
+        self.title_f.value = ""; self.author_f.value = ""; self.total_f.value = ""
         self.refresh()
 
     def set_status(self, i, s):
         data = load()
         data["books"][i]["status"] = s
+        save(data)
+        self.refresh()
+
+    def add_pages(self, i, count):
+        data = load()
+        book = data["books"][i]
+        total = book.get("total", 0)
+        book["pages"] = min(total, book.get("pages", 0) + count) if total else book.get("pages", 0) + count
+        if total and book["pages"] >= total:
+            book["status"] = "✅ Прочитано"
         save(data)
         self.refresh()
 

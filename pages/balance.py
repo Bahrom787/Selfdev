@@ -47,6 +47,7 @@ class BalancePage(ft.Column):
         data = load()
         for key, s in self.sliders.items():
             s.value = data["balance"].get(key, 5)
+        self.draw_wheel()
         update_if_mounted(self)
 
     def save(self, e):

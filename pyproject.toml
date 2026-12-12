@@ -1,0 +1,15 @@
+[tool.flet]
+product = "SelfDev"
+
+[tool.flet.app]
+exclude = [
+    ".git", ".gitignore", ".agents", ".codex", ".aws", ".flet",
+    ".env", ".env.local", ".env.development", ".env.production",
+    ".venv", "venv", "env", "__pycache__", "pages/__pycache__",
+    "data.json", "data.json.tmp", "data.example.json",
+    "smoke_test.py", "README.md", "assets/install",
+]
+
+[tool.flet.flutter.pubspec.dependency_overrides]
+# Flet 0.86.5 pins JNI 1.0, but the Android plugins require JNI 1.2.
+jni = "1.2.1"

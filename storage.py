@@ -1,7 +1,7 @@
 import json, os, threading
 from copy import deepcopy
 
-FILE = "data.json"
+FILE = os.path.join(os.environ.get("FLET_APP_STORAGE_DATA", ""), "data.json")
 _LOCK = threading.Lock()  # ponytail: process-local JSON lock; use SQLite if multi-process writes matter.
 
 DEFAULT = {
@@ -9,11 +9,7 @@ DEFAULT = {
     "habits": [], "diary": [], "theme": "light",
     "water": [], "sleep": [], "books": [],
     "balance": {}, "achievements": [], "gratitude": [],
-    "breathing_sessions": 0,
-    # 🆕 AI-коуч
-    "openai_key": "",
-    "chat_history": [],   # [{role, content, timestamp}]
-    "coach_model": "gpt-5.6-luna",
+    "breathing_sessions": 0, "burnout_checks": [],
 }
 
 def load():
@@ -25,8 +21,11 @@ def load():
                 data = json.load(f)
         except (json.JSONDecodeError, OSError):
             return deepcopy(DEFAULT)
+    if not isinstance(data, dict):
+        return deepcopy(DEFAULT)
     for k, v in DEFAULT.items():
-        data.setdefault(k, v)
+        if k not in data:
+            data[k] = deepcopy(v)
     return data
 
 def save(data):

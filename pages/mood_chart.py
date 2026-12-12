@@ -30,7 +30,10 @@ class MoodChartPage(ft.Column):
             avg = sum(MOOD_SCORE.get(e["mood"], 3) for e in entries) / len(entries) if entries else 0
             days.append((date[-5:], avg))
 
-        bars = ft.Row(spacing=6, vertical_alignment=ft.CrossAxisAlignment.END, height=180)
+        bars = ft.Row(
+            spacing=4, vertical_alignment=ft.CrossAxisAlignment.END, height=188,
+            scroll=ft.ScrollMode.AUTO,
+        )
         for date, value in days:
             height = int(value * 28) if value else 4
             color = (ft.Colors.RED if value <= 2 else ft.Colors.ORANGE if value <= 3

@@ -1,43 +1,77 @@
-import flet as ft
-from storage import load, save
-from plyer import notification
-import threading, time
+import asyncio
 from datetime import datetime
+
+import flet as ft
+from plyer import notification
+
+from storage import load, save
 from ui import update_if_mounted
 
+
 class AlarmsPage(ft.Column):
-    def __init__(self):
-        super().__init__(expand=True, scroll=ft.ScrollMode.AUTO)
-        self.time_field = ft.TextField(label="Время (ЧЧ:ММ)", width=120)
-        self.label_field = ft.TextField(label="Подпись", expand=True)
-        self.list = ft.Column()
+    def __init__(self, on_alarm=None, *, use_desktop_notifications=True):
+        super().__init__(expand=True, scroll=ft.ScrollMode.AUTO, spacing=16)
+        self.on_alarm = on_alarm
+        self.use_desktop_notifications = use_desktop_notifications
+        self.time_field = ft.TextField(label="Время HH:MM", border_radius=8)
+        self.label_field = ft.TextField(label="Подпись", border_radius=8)
+        self.list = ft.Column(spacing=10)
         self._last_notified = set()
         self.controls = [
-            ft.Text("Будильники ⏰", size=24, weight=ft.FontWeight.BOLD),
-            ft.Row([self.time_field, self.label_field]),
-            ft.ElevatedButton("Поставить", on_click=self.add),
-            ft.Divider(),
-            self.list,
+            ft.Text("Будильники", size=32, weight=ft.FontWeight.BOLD),
+            ft.Text("Напоминания срабатывают при открытом приложении."),
+            ft.Container(
+                content=ft.Column(
+                    [
+                        self.time_field,
+                        self.label_field,
+                        ft.ElevatedButton("Поставить", on_click=self.add, height=42, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=8))),
+                    ],
+                    spacing=10,
+                ),
+                padding=16,
+                border_radius=8,
+                bgcolor=ft.Colors.with_opacity(0.04, ft.Colors.BLACK),
+            ),
+            ft.Container(
+                content=self.list,
+                border_radius=10,
+                padding=10,
+                border=ft.Border.all(1, ft.Colors.GREY_400),
+                bgcolor=ft.Colors.with_opacity(0.02, ft.Colors.BLACK),
+            ),
         ]
         self.refresh()
-        threading.Thread(target=self._watch, daemon=True).start()
 
     def refresh(self):
         data = load()
         self.list.controls.clear()
-        for i, a in enumerate(data["alarms"]):
-            self.list.controls.append(ft.Row([
-                ft.Text(f"{a['time']} — {a['label']}", expand=True),
-                ft.IconButton(ft.Icons.DELETE, on_click=lambda e, idx=i: self.delete(idx)),
-            ]))
+        if not data["alarms"]:
+            self.list.controls.append(ft.Text("Будильников пока нет"))
+        for i, alarm in enumerate(data["alarms"]):
+            self.list.controls.append(
+                ft.Container(
+                    content=ft.Row(
+                        [
+                            ft.Text(alarm["time"], size=22, weight=ft.FontWeight.BOLD),
+                            ft.Text(alarm["label"], expand=True),
+                            ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip="Удалить", on_click=lambda e, idx=i: self.delete(idx)),
+                        ]
+                    ),
+                    padding=12,
+                    border_radius=8,
+                    bgcolor=ft.Colors.with_opacity(0.08, ft.Colors.WHITE),
+                    border=ft.Border.all(1, ft.Colors.GREY_300),
+                )
+            )
         update_if_mounted(self)
 
     def add(self, e):
         alarm_time = (self.time_field.value or "").strip()
         try:
-            datetime.strptime(alarm_time, "%H:%M")
+            alarm_time = datetime.strptime(alarm_time, "%H:%M").strftime("%H:%M")
         except ValueError:
-            self.time_field.error_text = "Формат ЧЧ:ММ"
+            self.time_field.error_text = "Формат HH:MM"
             update_if_mounted(self)
             return
         data = load()
@@ -54,18 +88,33 @@ class AlarmsPage(ft.Column):
         save(data)
         self.refresh()
 
-    def _watch(self):
+    def _notify_alarm(self, alarm: dict):
+        if self.on_alarm:
+            self.on_alarm(alarm)
+        if not self.use_desktop_notifications:
+            return
+        try:
+            notification.notify(title="Будильник", message=alarm["label"], timeout=10)
+        except Exception:
+            pass
+
+    def _check_due_alarms(self, now_dt=None):
+        now_dt = now_dt or datetime.now()
+        now = now_dt.strftime("%H:%M")
+        today = now_dt.strftime("%Y-%m-%d")
+
+        for fired_key in list(self._last_notified):
+            fired_day = fired_key.split("|", 1)[0]
+            if fired_day != today:
+                self._last_notified.discard(fired_key)
+
+        for alarm in load()["alarms"]:
+            key = f"{today}|{alarm['time']}|{alarm['label']}"
+            if alarm["time"] == now and key not in self._last_notified:
+                self._notify_alarm(alarm)
+                self._last_notified.add(key)
+
+    async def watch(self):
         while True:
-            now_dt = datetime.now()
-            now = now_dt.strftime("%H:%M")
-            today = now_dt.strftime("%Y-%m-%d")
-            data = load()
-            for a in data["alarms"]:
-                key = f"{today}|{a['time']}|{a['label']}"
-                if a["time"] == now and key not in self._last_notified:
-                    try:
-                        notification.notify(title="⏰ Будильник", message=a["label"], timeout=10)
-                    except Exception:
-                        pass
-                    self._last_notified.add(key)
-            time.sleep(30)
+            self._check_due_alarms()
+            await asyncio.sleep(30)

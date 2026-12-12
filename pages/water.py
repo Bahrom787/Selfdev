@@ -1,17 +1,17 @@
-import flet as ft
-from storage import load, save
 from datetime import datetime
+
+import flet as ft
+
+from storage import load, save
 from ui import update_if_mounted
 
-GOAL = 8  # стаканов в день
+
+GOAL = 8
+
 
 class WaterPage(ft.Column):
     def __init__(self):
-        super().__init__(expand=True, horizontal_alignment=ft.CrossAxisAlignment.CENTER)
-        self.controls = [
-            ft.Text("Вода 💧", size=28, weight=ft.FontWeight.BOLD),
-            ft.Text(f"Цель: {GOAL} стаканов в день", size=14, color=ft.Colors.GREY),
-        ]
+        super().__init__(expand=True, horizontal_alignment=ft.CrossAxisAlignment.CENTER, scroll=ft.ScrollMode.AUTO, spacing=16)
         self.refresh()
 
     def refresh(self):
@@ -19,27 +19,68 @@ class WaterPage(ft.Column):
         today = datetime.now().date().isoformat()
         entry = next((w for w in data["water"] if w["date"] == today), None)
         count = entry["glasses"] if entry else 0
+        progress = min(count, GOAL) / GOAL
 
-        # Визуализация стаканов
-        glasses = ft.Row(spacing=6, alignment=ft.MainAxisAlignment.CENTER)
-        for i in range(GOAL):
-            filled = i < count
-            glasses.controls.append(ft.Icon(
-                ft.Icons.WATER_DROP,
-                size=32,
-                color=ft.Colors.BLUE_400 if filled else ft.Colors.with_opacity(0.2, ft.Colors.BLUE),
-            ))
+        marks = ft.Row(
+            [
+                ft.Container(
+                    width=28,
+                    height=28,
+                    border_radius=6,
+                    bgcolor=ft.Colors.BLUE_400 if i < count else ft.Colors.with_opacity(0.10, ft.Colors.BLUE),
+                )
+                for i in range(GOAL)
+            ],
+            spacing=7,
+            alignment=ft.MainAxisAlignment.CENTER,
+            wrap=True,
+        )
+
+        history = ft.Column(
+            [
+                ft.Container(
+                    content=ft.Row(
+                        [
+                            ft.Text(w["date"], expand=True),
+                            ft.Text(f"{w['glasses']} стак.", color=ft.Colors.GREY),
+                        ]
+                    ),
+                    padding=ft.Padding(12, 10, 12, 10),
+                    border_radius=8,
+                    bgcolor=ft.Colors.with_opacity(0.04, ft.Colors.BLUE),
+                )
+                for w in sorted(data["water"], key=lambda w: w["date"], reverse=True)[:7]
+            ] or [ft.Text("Истории пока нет", color=ft.Colors.GREY)],
+            spacing=8,
+        )
 
         self.controls = [
-            ft.Text("Вода 💧", size=28, weight=ft.FontWeight.BOLD),
-            ft.Text(f"{count} / {GOAL} стаканов", size=18, weight=ft.FontWeight.W_500),
-            ft.ProgressRing(width=180, height=180, stroke_width=14, value=min(count, GOAL)/GOAL),
-            glasses,
-            ft.Row([
-                ft.ElevatedButton("+ 1 стакан", on_click=self.add, icon=ft.Icons.ADD),
-                ft.OutlinedButton("- 1", on_click=self.remove, icon=ft.Icons.REMOVE),
-            ], spacing=8),
-            ft.Text("💡 Пей воду равномерно в течение дня", size=13, color=ft.Colors.GREY, text_align=ft.TextAlign.CENTER),
+            ft.Text("Вода", size=32, weight=ft.FontWeight.BOLD),
+            ft.Text("Цель: 8 стаканов в день", size=14, color=ft.Colors.GREY),
+            ft.Container(
+                content=ft.Column(
+                    [
+                        ft.Text(f"{count}/{GOAL}", size=56, weight=ft.FontWeight.BOLD, text_align=ft.TextAlign.CENTER),
+                        ft.ProgressBar(value=progress, bar_height=10, border_radius=8, color=ft.Colors.BLUE),
+                        marks,
+                        ft.Row(
+                            [
+                                ft.ElevatedButton("+1 стакан", on_click=self.add, height=44),
+                                ft.OutlinedButton("-1", on_click=self.remove, height=44),
+                            ],
+                            alignment=ft.MainAxisAlignment.CENTER,
+                            spacing=10,
+                        ),
+                    ],
+                    horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                    spacing=16,
+                ),
+                padding=20,
+                border_radius=8,
+                bgcolor=ft.Colors.with_opacity(0.06, ft.Colors.BLUE),
+            ),
+            ft.Text("История", size=18, weight=ft.FontWeight.BOLD),
+            history,
         ]
         update_if_mounted(self)
 

@@ -1,52 +1,81 @@
-import flet as ft
-from storage import load, save
 from datetime import datetime
+
+import flet as ft
+
+from storage import load, save
 from ui import update_if_mounted
+
 
 class SchedulePage(ft.Column):
     def __init__(self):
-        super().__init__(expand=True, scroll=ft.ScrollMode.AUTO)
-        self.title = ft.Text("Расписание", size=24, weight=ft.FontWeight.BOLD)
-        self.task_field = ft.TextField(label="Что нужно сделать?", expand=True)
+        super().__init__(expand=True, scroll=ft.ScrollMode.AUTO, spacing=16)
+        self.task_field = ft.TextField(label="Задача", border_radius=8, col={"xs": 12, "md": 6})
         self.date_field = ft.TextField(
-            label="Дата (ГГГГ-ММ-ДД)",
-            value=datetime.now().strftime("%Y-%m-%d")
+            label="Дата YYYY-MM-DD", value=datetime.now().strftime("%Y-%m-%d"),
+            border_radius=8, col={"xs": 12, "md": 3},
         )
-        self.reminder_field = ft.TextField(label="Напоминание (HH:MM)", width=150)
-        self.list_view = ft.Column()
-        self.build()
-
-    def build(self):
+        self.reminder_field = ft.TextField(
+            label="Напоминание HH:MM", border_radius=8, col={"xs": 12, "md": 3},
+        )
+        self.list_view = ft.Column(spacing=10)
         self.controls = [
-            self.title,
-            ft.Row([self.task_field, self.date_field]),
-            ft.Row([
-                self.reminder_field,
-                ft.ElevatedButton("Добавить", on_click=self.add),
-            ], spacing=10, wrap=True),
-            ft.Divider(),
+            ft.Text("Задачи", size=32, weight=ft.FontWeight.BOLD),
+            ft.Container(
+                content=ft.Column(
+                    [
+                        ft.ResponsiveRow(
+                            [self.task_field, self.date_field, self.reminder_field], run_spacing=8,
+                        ),
+                        ft.ElevatedButton("Добавить", on_click=self.add, height=44),
+                    ],
+                    spacing=10,
+                ),
+                padding=16,
+                border_radius=8,
+                bgcolor=ft.Colors.with_opacity(0.04, ft.Colors.GREY),
+            ),
             self.list_view,
         ]
         self.refresh()
 
     def refresh(self):
         data = load()
+        tasks = sorted(enumerate(data["schedule"]), key=lambda item: (item[1]["date"], item[1].get("done", False)))
         self.list_view.controls.clear()
-        for i, t in enumerate(data["schedule"]):
+        if not tasks:
+            self.list_view.controls.append(ft.Text("Задач пока нет", color=ft.Colors.GREY))
+        for i, task in tasks:
+            done = task.get("done", False)
+            details = task["date"]
+            if task.get("reminder"):
+                details += f" · {task['reminder']}"
             self.list_view.controls.append(
-                ft.Row([
-                    ft.Checkbox(value=t.get("done", False),
-                                on_change=lambda e, idx=i: self.toggle(idx, e.control.value)),
-                    ft.Text(f"{t['date']} — {t['text']}", expand=True),
-                    ft.IconButton(ft.Icons.DELETE, on_click=lambda e, idx=i: self.delete(idx)),
-                ])
+                ft.Container(
+                    content=ft.Row(
+                        [
+                            ft.Checkbox(value=done, on_change=lambda e, idx=i: self.toggle(idx, e.control.value)),
+                            ft.Column(
+                                [
+                                    ft.Text(task["text"], size=16, weight=ft.FontWeight.W_600, color=ft.Colors.GREY if done else None),
+                                    ft.Text(details, size=12, color=ft.Colors.GREY),
+                                ],
+                                spacing=2,
+                                expand=True,
+                            ),
+                            ft.TextButton("Удалить", on_click=lambda e, idx=i: self.delete(idx)),
+                        ],
+                    ),
+                    padding=14,
+                    border_radius=8,
+                    bgcolor=ft.Colors.with_opacity(0.08 if not done else 0.04, ft.Colors.TEAL),
+                )
             )
         update_if_mounted(self)
 
     def add(self, e):
         task = (self.task_field.value or "").strip()
         date_value = (self.date_field.value or "").strip()
-        reminder_value = (self.reminder_field.value or "").strip()
+        reminder = (self.reminder_field.value or "").strip()
         if not task:
             self.task_field.error_text = "Введите задачу"
             update_if_mounted(self)
@@ -57,19 +86,16 @@ class SchedulePage(ft.Column):
             self.date_field.error_text = "Формат YYYY-MM-DD"
             update_if_mounted(self)
             return
-        if reminder_value:
+        if reminder:
             try:
-                datetime.strptime(reminder_value, "%H:%M")
+                reminder = datetime.strptime(reminder, "%H:%M").strftime("%H:%M")
             except ValueError:
                 self.reminder_field.error_text = "Формат HH:MM"
                 update_if_mounted(self)
                 return
         data = load()
         data["schedule"].append({
-            "text": task,
-            "date": date_value,
-            "done": False,
-            "reminder": reminder_value or None,
+            "text": task, "date": date_value, "done": False, "reminder": reminder or None,
         })
         save(data)
         self.task_field.value = ""
@@ -83,6 +109,7 @@ class SchedulePage(ft.Column):
         data = load()
         data["schedule"][i]["done"] = val
         save(data)
+        self.refresh()
 
     def delete(self, i):
         data = load()

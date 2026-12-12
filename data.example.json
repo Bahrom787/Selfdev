@@ -13,6 +13,7 @@
   "achievements": [],
   "gratitude": [],
   "breathing_sessions": 0,
+  "burnout_checks": [],
   "openai_key": "",
   "chat_history": [],
   "coach_model": "gpt-5.6-luna"
