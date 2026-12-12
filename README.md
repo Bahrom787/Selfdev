@@ -27,7 +27,10 @@ python smoke_test.py
 
 ### Скриншоты
 
-Скриншоты мобильного и настольного интерфейса будут добавлены в `docs/screenshots/`.
+Главная в браузере на телефоне и компьютере.
+
+<img src="docs/screenshots/mobile.png" alt="Главная SelfDev на телефоне" width="220">
+<img src="docs/screenshots/desktop.png" alt="Главная SelfDev на компьютере" width="650">
 
 ## Веб-приложение для iPhone, Android и ПК
 
@@ -43,7 +46,9 @@ python smoke_test.py
 
 Адрес: **https://bahrom787.github.io/Selfdev/**
 
-После пуша в `main` workflow `.github/workflows/web.yml` прогоняет `smoke_test.py` и собирает сайт: приложение из `web/` открывается в корне, а сборка Flet через `flet publish` доступна по адресу `/flet/`. Если сайт не появился, проверьте **Settings → Pages → Source: GitHub Actions**.
+Для первого запуска публикации откройте **Settings → Pages** репозитория и выберите **GitHub Actions** в поле **Source**. Затем запустите **Actions → Web version → Run workflow** для ветки `main`.
+
+После пуша в `main` workflow `.github/workflows/web.yml` проверяет JavaScript и запускает `smoke_test.py`. Затем он собирает и публикует сайт. PWA из `web/` открывается в корне, а отдельная сборка через `flet publish` доступна по адресу `/flet/`. Если шаг `deploy-pages` завершился с кодом 404, проверьте, включён ли Pages в настройках этого репозитория.
 
 Локальный запуск: `python -m http.server 8000 --directory web`, затем откройте http://localhost:8000.
 
@@ -55,7 +60,7 @@ python smoke_test.py
 | Android | Chrome → ⋮ → «Установить приложение» |
 | Windows / macOS / Linux | Chrome или Edge → значок установки в адресной строке |
 
-При обновлении файлов увеличьте `VERSION` в `web/sw.js`, чтобы устройства получили новую версию.
+GitHub Actions автоматически версионирует офлайн-кэш по коммиту. Чтобы получить уже скачанное обновление, закройте все окна и вкладки SelfDev и откройте приложение снова. При ручной публикации обновите значение `local-v2` в `web/sw.js`.
 
 ## Данные и резервная копия
 

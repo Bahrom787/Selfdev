@@ -36,7 +36,7 @@
     </aside>
 
     <header class="topbar" id="topbar">
-      <button class="icon-btn" id="menuBtn" type="button" aria-label="Все разделы"></button>
+      <button class="icon-btn" id="menuBtn" type="button" aria-label="Все разделы" aria-controls="drawer" aria-expanded="false"></button>
       <h1 class="top-title" id="topTitle">SelfDev</h1>
       <button class="theme-toggle" type="button" aria-label="Сменить тему"><span class="knob"></span></button>
     </header>
@@ -47,7 +47,7 @@
   </div>
 
   <div class="drawer-backdrop" id="drawerBackdrop" hidden></div>
-  <nav class="drawer" id="drawer" aria-label="Все разделы" aria-hidden="true"></nav>
+  <div class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="Все разделы" aria-hidden="true"></div>
 
   <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
   <dialog id="dialog"></dialog>

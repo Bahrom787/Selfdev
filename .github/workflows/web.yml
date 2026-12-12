@@ -24,6 +24,11 @@ jobs:
         with:
           python-version: "3.13"
 
+      - name: Check web scripts
+        run: |
+          node --check web/app.js
+          node --check web/sw.js
+
       - name: Install Flet
         run: pip install -r requirements.txt "flet[cli,web]==0.86.5"
 
@@ -39,6 +44,7 @@ jobs:
           mkdir -p site
           cp -r web/. site/
           cp -r build/web site/flet
+          sed -i "s/local-v2/${GITHUB_SHA}/" site/sw.js
           touch site/.nojekyll
 
       - uses: actions/upload-pages-artifact@v3
