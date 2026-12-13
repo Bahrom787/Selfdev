@@ -15,3 +15,5 @@ data.corrupt-*.json
 selfdev-backup-*.json
 .flet/
 /build/
+library_files/
+library_cache/

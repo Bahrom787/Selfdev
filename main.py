@@ -6,7 +6,6 @@ import ui
 from pages.achievments import AchievementsPage
 from pages.alarms import AlarmsPage
 from pages.balance import BalancePage
-from pages.books import BooksPage
 from pages.breathing import BreathingPage
 from pages.burnout import BurnoutPage
 from pages.calendar_page import CalendarPage
@@ -15,6 +14,7 @@ from pages.diary import DiaryPage
 from pages.goals import GoalsPage
 from pages.habits import HabitsPage
 from pages.install import InstallPage
+from pages.library import LibraryPage
 from pages.mood_chart import MoodChartPage
 from pages.pomodoro import PomodoroPage
 from pages.quotes import QuotesPage
@@ -51,6 +51,7 @@ SECTIONS = [
 ]
 QUICK_SECTIONS = (0, 2, 5, 8)
 POMODORO, CALENDAR, SLEEP, MOOD, QUOTES, ALARMS, ACHIEVEMENTS, SETTINGS = 1, 3, 7, 11, 14, 15, 16, 17
+LIBRARY = 9
 
 
 def main(page: ft.Page):
@@ -74,14 +75,28 @@ def main(page: ft.Page):
     def show_alarm(alarm):
         page.show_dialog(ft.SnackBar(ft.Text(f"Будильник · {alarm['label']}"), behavior=ft.SnackBarBehavior.FLOATING))
 
+    def show_reading_reminder(text):
+        page.show_dialog(ft.SnackBar(ft.Text(text), behavior=ft.SnackBarBehavior.FLOATING,
+                                     action="Читать", on_action=lambda e: go_index(LIBRARY)))
+
+    immersive = {"on": False}
+
+    def set_immersive(on):
+        """The reader takes the whole window: no side menu, header or bottom bar."""
+        immersive["on"] = on
+        adapt_layout()
+        page.update()
+
     nav_items = [title for title, _ in SECTIONS]
     alarms = AlarmsPage(show_alarm, use_desktop_notifications=not mobile and not page.web)
+    library = LibraryPage(on_immersive=set_immersive, on_reminder=show_reading_reminder,
+                          use_desktop_notifications=not mobile and not page.web)
     pomodoro = PomodoroPage()
     settings = SettingsPage(on_motion_change=lambda reduce: refresh_motion(), on_restored=lambda d: restored(d))
     pages = [
         None, pomodoro, SchedulePage(), CalendarPage(),
         GoalsPage(), HabitsPage(), WaterPage(), SleepPage(),
-        DiaryPage(), BooksPage(), BalancePage(), MoodChartPage(),
+        DiaryPage(), library, BalancePage(), MoodChartPage(),
         BreathingPage(), BurnoutPage(), QuotesPage(), alarms,
         AchievementsPage(), settings, InstallPage(),
     ]
@@ -211,6 +226,9 @@ def main(page: ft.Page):
 
     def go_index(index):
         nonlocal selected_index
+        previous = pages[selected_index]
+        if previous is not None and hasattr(previous, "on_leave") and index != selected_index:
+            previous.on_leave()
         selected_index = index
         for i, button in enumerate(nav_buttons):
             active = i == selected_index
@@ -226,8 +244,10 @@ def main(page: ft.Page):
         if index == CALENDAR:
             calendar = pages[index]
             calendar.show_date(calendar.info.value)
-        elif index in (POMODORO, SLEEP, MOOD, ALARMS, ACHIEVEMENTS):
+        elif index in (POMODORO, SLEEP, MOOD, ALARMS, ACHIEVEMENTS, LIBRARY):
             pages[index].refresh()
+        if index == LIBRARY:
+            library.on_enter()
         pattern_layer.visible = index == 0
         widget = get_page(index)
         content.content = widget
@@ -266,10 +286,12 @@ def main(page: ft.Page):
 
     def adapt_layout(e=None):
         compact = mobile or (page.width or 1180) < 760
-        sidebar.visible = not compact
-        mobile_header.visible = compact
-        bottom_nav.visible = compact
-        content.padding = ft.Padding.symmetric(horizontal=14 if compact else 28, vertical=12 if compact else 24)
+        reader = immersive["on"]
+        sidebar.visible = not compact and not reader
+        mobile_header.visible = compact and not reader
+        bottom_nav.visible = compact and not reader
+        content.padding = 0 if reader else ft.Padding.symmetric(horizontal=14 if compact else 28,
+                                                               vertical=12 if compact else 24)
         if e is not None:
             page.update()
 
@@ -323,8 +345,14 @@ def main(page: ft.Page):
     go_index(0)
     show_load_problem()
     alarm_task = page.run_task(alarms.watch)
+    reminder_task = page.run_task(library.watch_reminder)
     page.run_task(apply_platform_motion)
-    page.on_close = lambda e: alarm_task.cancel()
+
+    def closing(e):
+        alarm_task.cancel()
+        reminder_task.cancel()
+
+    page.on_close = closing
 
 
 async def web_main(page: ft.Page):

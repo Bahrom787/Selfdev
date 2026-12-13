@@ -342,6 +342,633 @@ def check_home_and_habits(dashboard, habits, settings):
     SAMPLE.update(saved)
 
 
+# ---------------------------------------------------------------- library
+
+LIB_GUTENDEX = {
+    "count": 3, "next": "https://gutendex.com/books/?page=2", "previous": None,
+    "results": [
+        {"id": 1342, "title": "Pride and Prejudice",
+         "authors": [{"name": "Austen, Jane", "birth_year": 1775, "death_year": 1817}],
+         "summaries": ["A witty novel of manners about Elizabeth Bennet."], "translators": [],
+         "subjects": ["Courtship -- Fiction", "England -- Fiction", "Love stories"],
+         "bookshelves": ["Best Books Ever Listings"], "languages": ["en"], "copyright": False, "media_type": "Text",
+         "formats": {"text/html": "https://www.gutenberg.org/ebooks/1342.html.images",
+                     "application/epub+zip": "https://www.gutenberg.org/ebooks/1342.epub3.images",
+                     "text/plain; charset=us-ascii": "https://www.gutenberg.org/ebooks/1342.txt.utf-8",
+                     "image/jpeg": "https://www.gutenberg.org/cache/epub/1342/pg1342.cover.medium.jpg",
+                     "application/octet-stream": "https://www.gutenberg.org/cache/epub/1342/pg1342-h.zip"},
+         "download_count": 70000},
+        {"id": 2680, "title": "Meditations",
+         "authors": [{"name": "Marcus Aurelius, Emperor of Rome", "birth_year": 121, "death_year": 180}],
+         "summaries": [], "subjects": ["Ethics", "Stoics", "Life"], "bookshelves": ["Philosophy & Ethics"],
+         "languages": ["en"], "copyright": False, "media_type": "Text",
+         "formats": {"application/epub+zip": "https://www.gutenberg.org/ebooks/2680.epub3.images",
+                     "image/jpeg": "https://www.gutenberg.org/cache/epub/2680/pg2680.cover.medium.jpg"},
+         "download_count": 9000},
+        {"id": 2600, "title": "Война и мир", "authors": [{"name": "Tolstoy, Leo, graf"}],
+         "subjects": ["Napoleonic Wars, 1800-1815 -- Russia -- Fiction"], "bookshelves": [], "languages": ["ru"],
+         "copyright": False, "media_type": "Text",
+         "formats": {"text/plain; charset=utf-8": "https://www.gutenberg.org/ebooks/2600.txt.utf-8"},
+         "download_count": 5000},
+    ],
+}
+LIB_OPENLIBRARY = {
+    "numFound": 45, "start": 0,
+    "docs": [
+        {"key": "/works/OL66554W", "title": "Pride and Prejudice", "author_name": ["Jane Austen"],
+         "language": ["eng", "fre"], "cover_i": 14348537, "first_publish_year": 1813,
+         "isbn": ["9780141439518", "0141439513"], "subject": ["Fiction", "Love stories"], "ebook_access": "public",
+         "ia": ["prideprejudice00aust"], "edition_count": 3000, "readinglog_count": 5000},
+        {"key": "/works/OL17930368W", "title": "Atomic Habits", "author_name": ["James Clear"], "language": ["eng"],
+         "isbn": ["9780735211292"], "subject": ["Habit", "Self-help techniques"], "ebook_access": "borrowable",
+         "ia": ["atomichabitseasy0000clea"], "first_publish_year": 2018, "edition_count": 40},
+        {"key": "/works/OL99W", "title": "Shady Pages", "author_name": ["E. L. James"], "language": ["eng"],
+         "subject": ["Erotica"], "ebook_access": "no_ebook"},
+    ],
+}
+LIB_GOOGLE = {
+    "kind": "books#volumes", "totalItems": 300,
+    "items": [
+        {"id": "XfFvDwAAQBAJ", "volumeInfo": {
+            "title": "Atomic Habits", "subtitle": "An Easy & Proven Way to Build Good Habits",
+            "authors": ["James Clear"], "publishedDate": "2018-10-16",
+            "description": "<p>No matter your goals, <b>Atomic Habits</b> offers a framework.</p><script>bad()</script>",
+            "industryIdentifiers": [{"type": "ISBN_13", "identifier": "9780735211292"},
+                                    {"type": "ISBN_10", "identifier": "0735211299"}],
+            "categories": ["Self-Help"], "maturityRating": "NOT_MATURE", "language": "en",
+            "imageLinks": {"thumbnail": "http://books.google.com/books/content?id=XfFvDwAAQBAJ&img=1&zoom=1"},
+            "previewLink": "http://books.google.com/books?id=XfFvDwAAQBAJ&printsec=frontcover",
+            "canonicalVolumeLink": "https://books.google.com/books/about/Atomic_Habits.html?id=XfFvDwAAQBAJ"},
+         "accessInfo": {"viewability": "PARTIAL", "epub": {"isAvailable": True}, "pdf": {"isAvailable": True},
+                        "webReaderLink": "http://play.google.com/books/reader?id=XfFvDwAAQBAJ", "publicDomain": False}},
+        {"id": "pd-walden", "volumeInfo": {"title": "Walden", "authors": ["Henry David Thoreau"],
+                                           "publishedDate": "1854", "language": "en", "categories": ["Nature"]},
+         "accessInfo": {"viewability": "ALL_PAGES", "publicDomain": True,
+                        "epub": {"isAvailable": True,
+                                 "downloadLink": "http://books.google.com/books/download/Walden.epub?id=pd-walden"}}},
+        {"id": "mature1", "volumeInfo": {"title": "Adult Novel", "maturityRating": "MATURE", "language": "en"},
+         "accessInfo": {"viewability": "NO_PAGES"}},
+    ],
+}
+LIB_WIKISOURCE = {
+    "batchcomplete": "", "continue": {"sroffset": 20, "continue": "-||"},
+    "query": {"searchinfo": {"totalhits": 120}, "search": [
+        {"ns": 0, "title": "Война и мир (Толстой)", "pageid": 1, "size": 1000, "wordcount": 560000,
+         "snippet": "<span class=\"searchmatch\">Война</span> и мир", "timestamp": "2020-01-01T00:00:00Z"},
+        {"ns": 0, "title": "Война и мир (Толстой)/Том 1", "pageid": 2, "snippet": "том"},
+    ]},
+}
+LIB_STANDARD_EBOOKS = """<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/terms/" xmlns:media="http://search.yahoo.com/mrss/">
+  <id>https://standardebooks.org/feeds/atom/new-releases</id>
+  <title>Standard Ebooks - Newest Ebooks</title>
+  <entry>
+    <id>https://standardebooks.org/ebooks/seneca/dialogues/aubrey-stewart</id>
+    <title>Dialogues</title>
+    <author><name>Seneca</name><uri>https://standardebooks.org/ebooks/seneca</uri></author>
+    <published>2026-11-01T00:00:00Z</published>
+    <dc:language>en-US</dc:language>
+    <dc:issued>1900-01-01T00:00:00Z</dc:issued>
+    <summary type="text">Moral essays of the Stoic philosopher.</summary>
+    <category scheme="http://purl.org/dc/terms/LCSH" term="Stoics"/>
+    <category scheme="https://standardebooks.org/vocab/subjects" term="Philosophy"/>
+    <media:thumbnail url="https://standardebooks.org/images/covers/seneca_dialogues-cover.jpg"/>
+    <link href="https://standardebooks.org/ebooks/seneca/dialogues/aubrey-stewart" rel="alternate" type="application/xhtml+xml"/>
+    <link href="https://standardebooks.org/ebooks/seneca/dialogues/aubrey-stewart/downloads/seneca_dialogues.epub" rel="enclosure" type="application/epub+zip" title="Recommended compatible epub"/>
+  </entry>
+  <entry>
+    <id>https://standardebooks.org/ebooks/jules-verne/twenty-thousand-leagues-under-the-sea/f-p-walter</id>
+    <title>Twenty Thousand Leagues Under the Sea</title>
+    <author><name>Jules Verne</name></author>
+    <dc:language>en-GB</dc:language>
+    <summary type="text">A submarine voyage.</summary>
+    <category scheme="https://standardebooks.org/vocab/subjects" term="Fiction"/>
+    <category scheme="http://purl.org/dc/terms/LCSH" term="Science fiction"/>
+    <link href="https://standardebooks.org/ebooks/jules-verne/twenty-thousand-leagues-under-the-sea/f-p-walter/downloads/verne.epub" rel="enclosure" type="application/epub+zip"/>
+  </entry>
+</feed>"""
+
+
+def lib_fake_json(url):
+    if "gutendex.com" in url:
+        return deepcopy(LIB_GUTENDEX)
+    if "openlibrary.org" in url:
+        return deepcopy(LIB_OPENLIBRARY)
+    if "googleapis.com" in url:
+        return deepcopy(LIB_GOOGLE)
+    if "wikisource.org" in url:
+        return deepcopy(LIB_WIKISOURCE)
+    raise AssertionError(f"unexpected request {url}")
+
+
+LIB_PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 40
+
+
+def make_epub(extra_entries=0):
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+        z.writestr("META-INF/container.xml", """<?xml version="1.0"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+</container>""")
+        z.writestr("OEBPS/content.opf", """<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>Тестовая книга</dc:title><dc:creator>Иван Петров</dc:creator><dc:language>ru</dc:language>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="c1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>
+    <item id="c2" href="text/ch2.xhtml" media-type="application/xhtml+xml"/>
+    <item id="cov" href="images/cover.png" media-type="image/png" properties="cover-image"/>
+  </manifest>
+  <spine><itemref idref="c1"/><itemref idref="c2"/></spine>
+</package>""")
+        z.writestr("OEBPS/nav.xhtml", """<?xml version="1.0" encoding="utf-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body>
+<nav epub:type="toc"><ol><li><a href="text/ch1.xhtml">Первая глава</a></li>
+<li><a href="text/ch2.xhtml#part">Вторая глава</a></li></ol></nav></body></html>""")
+        paragraphs = "".join(f"<p>Абзац номер {i}. " + "Слово " * 60 + "</p>" for i in range(40))
+        z.writestr("OEBPS/text/ch1.xhtml", f"""<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Ч1</title><script>alert('x')</script>
+<style>p {{ color: red }}</style></head>
+<body><h1>Глава первая</h1><p onclick="steal()">Начало <a href="javascript:evil()">книги</a> про стоиков.</p>
+{paragraphs}<blockquote><p>Цитата мудреца</p></blockquote></body></html>""")
+        z.writestr("OEBPS/text/ch2.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml"><body>
+<h1>Глава вторая</h1><p>Вступление.</p><img src="../images/pic.png" alt="Карта похода"/>
+<img src="https://tracker.example/pixel.png" alt=""/><img src="../images/evil.svg" alt=""/>
+<h2 id="part">Часть</h2><p>Финал книги.</p></body></html>""")
+        z.writestr("OEBPS/images/pic.png", LIB_PNG)
+        z.writestr("OEBPS/images/cover.png", LIB_PNG + b"cover")
+        z.writestr("OEBPS/images/evil.svg", "<svg xmlns='http://www.w3.org/2000/svg'><script>x()</script></svg>")
+        for i in range(extra_entries):
+            z.writestr(f"junk/{i}.txt", "")
+    return buf.getvalue()
+
+
+def check_library():
+    import io
+    import zipfile
+    from datetime import date, timedelta
+
+    from library import catalog, categories, files, formats, reading, recommend
+    from pages import library as library_page, reader as reader_page
+    import pages.achievments as achievments
+
+    # --- normalization
+    gut = catalog.normalize_gutendex(LIB_GUTENDEX)
+    assert [r["id"] for r in gut] == ["gutenberg:1342", "gutenberg:2680", "gutenberg:2600"]
+    pride = gut[0]
+    assert pride["authors"] == ["Jane Austen"] and pride["lang"] == "en" and pride["access"] == "full"
+    assert pride["formats"]["epub"].endswith("epub3.images") and "txt" in pride["formats"]
+    assert not any(url.endswith(".zip") for url in pride["formats"].values())
+    assert pride["cover"].endswith(".jpg") and pride["popularity"] == 70000
+    assert pride["source_url"] == "https://www.gutenberg.org/ebooks/1342" and not pride["mature"]
+    assert gut[1]["authors"] == ["Marcus Aurelius"] and "stoicism" in gut[1]["categories"]
+    assert gut[2]["authors"] == ["Leo Tolstoy"] and gut[2]["lang"] == "ru"
+    for rec in gut:
+        assert set(rec) >= {"id", "title", "authors", "lang", "source", "source_url", "cover", "description",
+                            "subjects", "categories", "year", "isbn", "access", "formats", "read_url", "mature",
+                            "popularity", "sources"}
+
+    ol = catalog.normalize_openlibrary(LIB_OPENLIBRARY)
+    assert ol[0]["id"] == "openlibrary:OL66554W" and ol[0]["access"] == "full" and ol[0]["lang"] == "en"
+    assert ol[0]["formats"]["epub"] == "https://archive.org/download/prideprejudice00aust/prideprejudice00aust.epub"
+    assert ol[0]["formats"]["txt"].endswith("_djvu.txt") and ol[0]["year"] == 1813
+    assert ol[0]["cover"] == "https://covers.openlibrary.org/b/id/14348537-M.jpg"
+    assert ol[1]["access"] == "borrow" and ol[1]["formats"] == {} and "self_dev" in ol[1]["categories"]
+    assert ol[2]["access"] == "none" and ol[2]["mature"]
+    assert catalog.normalize_lang("uzb") == "uz" and catalog.normalize_lang("rus") == "ru"
+    assert catalog.normalize_lang("en-GB") == "en" and catalog.normalize_lang("xx-unknown") == "xx"
+    assert catalog.normalize_lang("zzz") == ""
+
+    google = catalog.normalize_google(LIB_GOOGLE)
+    habits_g = google[0]
+    assert habits_g["id"] == "google:XfFvDwAAQBAJ" and habits_g["access"] == "partial" and habits_g["formats"] == {}
+    assert habits_g["description"] == "No matter your goals, Atomic Habits offers a framework."
+    assert habits_g["cover"].startswith("https://") and habits_g["year"] == 2018
+    assert habits_g["isbn"] == ["9780735211292", "0735211299"]
+    assert google[1]["access"] == "full" and google[1]["formats"]["epub"].startswith("https://")
+    assert google[2]["access"] == "none" and google[2]["mature"]
+
+    ws = catalog.normalize_wikisource(LIB_WIKISOURCE, "ru")
+    assert len(ws) == 1 and ws[0]["id"] == "wikisource:ru:Война и мир (Толстой)"
+    assert ws[0]["title"] == "Война и мир" and ws[0]["authors"] == ["Толстой"] and ws[0]["access"] == "full"
+    assert "action=parse" in ws[0]["formats"]["html"] and ws[0]["description"] == "Война и мир"
+
+    se = catalog.normalize_standardebooks(LIB_STANDARD_EBOOKS)
+    assert se[0]["id"] == "standardebooks:seneca/dialogues/aubrey-stewart" and se[0]["lang"] == "en"
+    assert se[0]["formats"]["epub"].endswith("seneca_dialogues.epub") and se[0]["access"] == "full"
+    assert "stoicism" in se[0]["categories"] and se[0]["cover"].endswith("cover.jpg")
+    assert "scifi" in se[1]["categories"] and "science" not in se[1]["categories"]
+    assert catalog.normalize_standardebooks("<!DOCTYPE x [<!ENTITY a 'b'>]><feed/>") == []
+
+    # --- dedupe by ISBN and by title + author + language
+    merged = catalog.merge(gut + ol + google)
+    ids = [r["id"] for r in merged]
+    assert ids.count("gutenberg:1342") == 1 and "openlibrary:OL66554W" not in ids
+    pride_m = next(r for r in merged if r["id"] == "gutenberg:1342")
+    assert {s["source"] for s in pride_m["sources"]} == {"gutenberg", "openlibrary"}
+    assert "pdf" in pride_m["formats"] and pride_m["year"] == 1813 and "9780141439518" in pride_m["isbn"]
+    atomic = [r for r in merged if catalog.title_key(r["title"]) == "atomic habits"]
+    assert len(atomic) == 1 and atomic[0]["access"] == "partial"
+    assert {s["access"] for s in atomic[0]["sources"]} == {"partial", "borrow"}
+    assert catalog.title_key("Walden; or, Life in the Woods") == "walden"
+    assert catalog.title_key("Atomic Habits: An Easy Way") == "atomic habits"
+
+    # --- categories
+    assert {"stoicism", "philosophy"} <= set(categories.classify(["Stoics", "Ethics"]))
+    assert "science" not in categories.classify(["Science fiction"]) and "scifi" in categories.classify(["Science fiction"])
+    assert "psychology" in categories.classify(["Психология личности"])
+    assert "programming" in categories.classify(["Python (Computer program language)"])
+    assert len(categories.CATEGORIES) == 19 and categories.label("ai") == "Искусственный интеллект"
+
+    # --- combined search with a stubbed network
+    old_json, old_text = catalog.fetch_json, catalog.fetch_text
+    catalog.fetch_json, catalog.fetch_text = lib_fake_json, lambda url, **kw: LIB_STANDARD_EBOOKS
+    try:
+        answer = catalog.search("pride", 1, [], [], None)
+        assert answer["errors"] == {} and answer["more"]["gutenberg"] and answer["more"]["google"]
+        assert answer["more"]["wikisource"] and not answer["more"]["standardebooks"]
+        assert len({r["id"] for r in answer["items"]}) == len(answer["items"])
+        assert catalog.gutendex_url("war", 2, "history", ["ru", "en"]).endswith("search=war&languages=ru%2Cen&topic=history") or \
+            "topic=history" in catalog.gutendex_url("war", 2, "history", ["ru", "en"])
+        assert "language%3Arus" in catalog.openlibrary_url("x", 1, None, ["ru"])
+        assert "langRestrict=ru" in catalog.google_url("x", 1, None, ["ru"])
+
+        def failing(url):
+            if "googleapis" in url:
+                raise catalog.net.FetchError("Источник временно ограничил запросы. Попробуйте через минуту.")
+            return lib_fake_json(url)
+
+        catalog.fetch_json = failing
+        answer = catalog.search("", 1, ["stoicism"], ["en"], ["gutenberg", "google", "standardebooks"])
+        assert "ограничил" in answer["errors"]["google"] and answer["items"]
+        assert all(r["lang"] in ("en", "") for r in answer["items"])
+        assert all("stoicism" in r["categories"] for r in answer["items"])
+        assert catalog.search("", 1, [], ["en"], ["openlibrary"])["items"] == []  # needs a query
+    finally:
+        catalog.fetch_json, catalog.fetch_text = old_json, old_text
+
+    # --- formats
+    doc = formats.parse_document(make_epub(), "test.epub")
+    assert doc["kind"] == "epub" and doc["title"] == "Тестовая книга" and doc["authors"] == ["Иван Петров"]
+    assert doc["lang"] == "ru" and len(doc["chapters"]) == 2
+    assert [t["title"] for t in doc["toc"]] == ["Первая глава", "Вторая глава"]
+    text = " ".join(b["text"] for c in doc["chapters"] for b in c["blocks"])
+    assert "alert" not in text and "color: red" not in text and "Начало книги про стоиков." in text
+    assert doc["chapters"][0]["blocks"][0] == {"t": "h", "text": "Глава первая"}
+    assert any(b["t"] == "q" for b in doc["chapters"][0]["blocks"])
+    pictures = [b for b in doc["chapters"][1]["blocks"] if b["t"] == "img"]
+    assert pictures == [{"t": "img", "text": "Карта похода", "data": LIB_PNG}]  # no remote or SVG pictures
+    assert doc["cover"] == LIB_PNG + b"cover" and doc["toc"][1]["block"] == 3
+    assert formats.image_kind(b"<svg/>") is None and formats.image_kind(b"\xff\xd8\xff\xe0") == "jpeg"
+
+    fb2 = ('<?xml version="1.0" encoding="windows-1251"?>'
+           '<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0" xmlns:l="http://www.w3.org/1999/xlink"><description><title-info>'
+           '<author><first-name>Лев</first-name><last-name>Толстой</last-name></author>'
+           '<book-title>Детство</book-title><lang>ru</lang><coverpage><image l:href="#c.jpg"/></coverpage>'
+           '</title-info></description>'
+           '<body><title><p>Детство</p></title><section><title><p>Глава I</p></title>'
+           '<p>Учитель Карл Иваныч разбудил меня.</p><poem><stanza><v>Строка один</v><v>Строка два</v></stanza>'
+           '</poem><cite><p>Цитата</p></cite></section><section><title><p>Глава II</p></title>'
+           '<p>Матушка сидела в гостиной.</p></section></body><body name="notes"><section><p>Сноска</p>'
+           '</section></body><binary id="c.jpg" content-type="image/jpeg">/9j/4AAQSkZJRg==</binary>'
+           '</FictionBook>').encode("cp1251")
+    doc = formats.parse_document(fb2, "detstvo.fb2")
+    assert doc["kind"] == "fb2" and doc["title"] == "Детство" and doc["authors"] == ["Лев Толстой"]
+    assert [c["title"] for c in doc["chapters"]] == ["Глава I", "Глава II"]
+    kinds = [b["t"] for b in doc["chapters"][0]["blocks"]]
+    assert kinds == ["h", "p", "v", "q"] and doc["chapters"][0]["blocks"][2]["text"] == "Строка один\nСтрока два"
+    assert "Сноска" not in str(doc["chapters"]) and doc["cover"].startswith(b"\xff\xd8\xff")
+    zipped = io.BytesIO()
+    with zipfile.ZipFile(zipped, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("book.fb2", fb2)
+    assert formats.parse_document(zipped.getvalue(), "book.fb2.zip")["title"] == "Детство"
+
+    txt = ("The Project Gutenberg eBook of Test\nTitle: Test Book\nAuthor: Some One\n\n"
+           "*** START OF THE PROJECT GUTENBERG EBOOK TEST ***\n\nCHAPTER I\n\nIt was a dark\nand stormy night.\n\n"
+           "Second paragraph.\n\nCHAPTER II\n\nThe end came.\n\n*** END OF THE PROJECT GUTENBERG EBOOK TEST ***\n"
+           "Project Gutenberg license text here.\n")
+    doc = formats.parse_document(txt.encode("utf-8"), "test.txt")
+    assert doc["title"] == "Test Book" and doc["authors"] == ["Some One"]
+    assert [c["title"] for c in doc["chapters"]] == ["CHAPTER I", "CHAPTER II"]
+    assert doc["chapters"][0]["blocks"][1]["text"] == "It was a dark and stormy night."
+    assert "license" not in str(doc) and "Project Gutenberg eBook" not in str(doc["chapters"])
+    ru = "Глава 1\n\nПривет, мир.\n\nГлава 2\n\nПока.".encode("cp1251")
+    assert [c["title"] for c in formats.parse_document(ru, "ru.txt")["chapters"]] == ["Глава 1", "Глава 2"]
+
+    html_doc = formats.parse_document(b"<html><head><title>Page</title><script>document.cookie</script></head>"
+                                      b"<body><h1>Hi</h1><p onmouseover='x()'>Safe <img src=x onerror=alert(1)>text"
+                                      b"</p><iframe src='https://evil'></iframe><style>*{}</style></body></html>",
+                                      "page.html")
+    assert html_doc["title"] == "Page" and "cookie" not in str(html_doc) and "alert" not in str(html_doc)
+    assert html_doc["chapters"][0]["blocks"] == [{"t": "h", "text": "Hi"}, {"t": "p", "text": "Safe text"}]
+
+    for bad, needle in ((b'<?xml version="1.0"?><!DOCTYPE lolz [<!ENTITY lol "lol">]><FictionBook>&lol;</FictionBook>',
+                         "DOCTYPE"),
+                        (make_epub(extra_entries=formats.MAX_ENTRIES), "много файлов"),
+                        (b"", "пустой"), (b"\x00\x01\x02binary\x00", "не похож")):
+        try:
+            formats.parse_document(bad, "bad.fb2")
+        except formats.BookFormatError as error:
+            assert needle in str(error), (needle, str(error))
+        else:
+            raise AssertionError(f"unsafe file accepted: {needle}")
+    bomb = io.BytesIO()
+    with zipfile.ZipFile(bomb, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("big.fb2", b"\0" * (formats.MAX_ENTRY_SIZE + 1))
+    try:
+        formats.parse_document(bomb.getvalue(), "bomb.zip")
+    except formats.BookFormatError as error:
+        assert "64" in str(error)
+    else:
+        raise AssertionError("zip bomb accepted")
+    assert formats.search(formats.parse_document(make_epub()), "мудреца")[0]["chapter"] == 0
+
+    # --- storage: old copies, defaults, invalid shapes
+    old_file = storage.FILE
+    with tempfile.TemporaryDirectory() as directory:
+        storage.FILE = os.path.join(directory, "data.json")
+        try:
+            restored = storage.restore(b'{"habits": [], "books": [{"title": "Old"}], "theme": "light"}')
+            assert restored["books"] == [{"title": "Old"}] and restored["library"]["goal_minutes"] == 20
+            assert restored["library"]["prefs"]["reader"]["theme"] == "light"
+            partial = storage.parse_backup(b'{"library": {"prefs": {"age": "teen", "reminder": {"enabled": true}}}}')
+            assert partial["library"]["prefs"]["age"] == "teen"
+            assert partial["library"]["prefs"]["reminder"] == {"enabled": True, "time": "21:00"}
+            assert partial["library"]["items"] == {} and partial["library"]["sessions"] == []
+            for bad in (b'{"library": []}', b'{"library": {"items": []}}',
+                        b'{"library": {"items": {"x": {"id": "x"}}}}', b'{"library": {"days": {"2026-01-01": -5}}}',
+                        b'{"library": {"sessions": {}}}', b'{"library": {"goal_minutes": 0}}',
+                        b'{"library": {"goal_minutes": 601}}', b'{"library": {"sessions": [1]}}'):
+                try:
+                    storage.parse_backup(bad)
+                except storage.InvalidData:
+                    pass
+                else:
+                    raise AssertionError(f"invalid library accepted: {bad!r}")
+
+            # --- reading data: sessions, timer, streak, habit link, achievements
+            data = storage.load()
+            item = reading.add_to_library(data, pride, "want")
+            assert item["shelf"] == "want" and item["progress"] == 0 and item["bookmarks"] == []
+            assert "popularity" not in item and item["id"] == "gutenberg:1342"
+            assert not reading.record_session(data, "gutenberg:1342", "2026-12-10T10:00:00", 9)
+            assert reading.record_session(data, "gutenberg:1342", "2026-12-10T10:00:00", 600)
+            assert reading.record_session(data, "gutenberg:1342", "2026-12-10T10:00:00", 5, extend=True)
+            assert data["library"]["days"]["2026-12-10"] == 605 and len(data["library"]["sessions"]) == 1
+            assert data["library"]["items"]["gutenberg:1342"]["seconds"] == 605
+            for i in range(reading.MAX_SESSIONS + 5):
+                reading.record_session(data, "gutenberg:1342", f"2026-01-01T00:{i % 60:02d}:00", 10)
+            assert len(data["library"]["sessions"]) == reading.MAX_SESSIONS
+            assert data["library"]["sessions"][0]["start"] == f"2026-01-01T00:{(reading.MAX_SESSIONS + 4) % 60:02d}:00"
+
+            timer = reading.ReadingTimer(clock=lambda: 0)
+            timer.touch(0)
+            timer.tick(60)
+            assert timer.seconds == 60
+            timer.tick(400)  # idle after 120 s: only up to 120 counts
+            assert timer.seconds == 120
+            timer.touch(400)
+            timer.set_visible(False, 430)
+            timer.tick(900)
+            assert timer.seconds == 150
+            timer.set_visible(True, 900)
+            timer.tick(950)
+            assert timer.flush(950) == 200 and timer.seconds == 0
+
+            goal = 20 * 60
+            today = date(2026, 12, 13)
+            day = lambda n: (today - timedelta(days=n)).isoformat()  # noqa: E731
+            data["library"]["days"] = {day(n): goal for n in (1, 2, 3, 5, 6, 7)}  # day 4 missed
+            assert reading.streak(data, today) == 6  # one miss forgiven, today not over yet
+            data["library"]["days"] = {day(n): goal for n in (1, 2, 5, 6)}  # days 3 and 4 missed in a row
+            assert reading.streak(data, today) == 2
+            data["library"]["days"] = {day(n): goal for n in (1, 3, 4, 6, 7)}  # misses on days 2 and 5
+            assert reading.streak(data, today) == 1  # the second miss within 7 days breaks
+            data["library"]["days"] = {day(n): goal for n in range(0, 12) if n != 9 and n != 1}  # 8 days apart
+            assert reading.streak(data, today) == 10
+            st = reading.stats(data, today)
+            assert st["today"] == goal and st["streak"] == 10 and st["week"] == goal * 6
+            cal = reading.calendar(data, today, weeks=12)
+            assert len(cal) == 12 and all(len(w) == 7 for w in cal) and cal[-1][6]["date"] == today.isoformat()
+            assert not cal[-1][6]["future"] and reading.calendar(data, date(2026, 12, 10))[-1][6]["future"]
+
+            data["habits"] = [{"name": "Утренняя зарядка", "streak": 0, "days": {}}]
+            reading.prefs(data)["habit_link"] = False
+            assert reading.link_habit(data, today) is None and len(data["habits"]) == 1
+            reading.prefs(data)["habit_link"] = True
+            effects = reading.after_reading(data, today)
+            assert effects["goal_met"] and data["habits"][-1]["name"] == reading.HABIT_NAME
+            assert data["habits"][-1]["days"][today.isoformat()] is True and data["habits"][-1]["streak"] == 1
+            data["habits"] = [{"name": "Reading", "streak": 0, "days": {day(1): True, day(2): True}}]
+            reading.link_habit(data, today)
+            assert len(data["habits"]) == 1 and data["habits"][0]["streak"] == 3
+            data["habits"] = [{"name": "Чтение перед сном", "streak": 0, "days": {}}]
+            reading.prefs(data)["habit_link"] = False
+            reading.link_habit(data, today)  # the existing reading habit is marked even without the link
+            assert data["habits"][0]["days"][today.isoformat()] is True
+
+            assert "📖 Первая страница" in effects["achievements"] and "📅 Неделя чтения" in effects["achievements"]
+            data["library"]["days"]["2026-01-02"] = 36000
+            reading.set_shelf(data, "gutenberg:1342", "read")
+            assert set(reading.unlock_achievements(data)) == {"🏁 Первая книга", "⏳ 10 часов чтения"}
+            assert reading.unlock_achievements(data) == []
+            ids = [a[0] for a in achievments.ACHIEVEMENTS]
+            assert {"read_first", "read_week", "read_book", "read_10h"} <= set(ids)
+
+            # --- recommendations, age filter, book of the day
+            reading.prefs(data)["categories"] = ["stoicism"]
+            reading.prefs(data)["languages"] = ["en"]
+            reading.prefs(data)["age"] = "adult"
+            pool = gut + ol + google + se
+            recs = recommend.recommend(data, pool, 10)
+            rec_ids = [r["id"] for r in recs]
+            assert "gutenberg:1342" not in rec_ids  # already in the library
+            assert "openlibrary:OL99W" not in rec_ids and "google:mature1" not in rec_ids
+            assert "openlibrary:OL66554W" not in rec_ids  # another source's copy of an owned book
+            assert {"gutenberg:2680", "standardebooks:seneca/dialogues/aubrey-stewart"} <= set(rec_ids[:4])
+            assert rec_ids.index("gutenberg:2680") < rec_ids.index("google:XfFvDwAAQBAJ")
+            reading.prefs(data)["age"] = "kids"
+            kids_book = dict(gut[1], id="gutenberg:kids", subjects=["Fairy tales", "Juvenile fiction"])
+            assert [r["id"] for r in recommend.recommend(data, pool + [kids_book])] == ["gutenberg:kids"]
+            reading.prefs(data)["age"] = "teen"
+            horror = dict(gut[1], id="gutenberg:horror", subjects=["Horror tales"])
+            assert "gutenberg:horror" not in [r["id"] for r in recommend.recommend(data, pool + [horror])]
+            reading.prefs(data)["age"] = "adult"
+            first, changed = recommend.book_of_day(data, pool, "2026-12-13")
+            again, changed_again = recommend.book_of_day(data, list(reversed(pool)), "2026-12-13")
+            assert changed and not changed_again and first["id"] == again["id"] and first["access"] == "full"
+            assert data["library"]["book_of_day"]["date"] == "2026-12-13"
+
+            # --- collections, marks, progress
+            col = reading.create_collection(data, "Стоики")
+            reading.add_to_collection(data, "gutenberg:1342", col["id"])
+            assert reading.collection_items(data, col["id"])[0]["id"] == "gutenberg:1342"
+            reading.delete_collection(data, col["id"])
+            assert data["library"]["items"]["gutenberg:1342"]["collections"] == []
+            assert reading.progress_from_position([10, 10], {"chapter": 1, "block": 4}) == 0.75
+            assert reading.progress_from_position([1] * 20, {"page": 5}) == 0.25
+
+            # --- files on this device
+            path = files.save("gutenberg:1342", "epub", b"PK-data")
+            assert files.exists("gutenberg:1342") and os.path.dirname(path).endswith("library_files")
+            assert files.total_size() == 7 and files.read("gutenberg:1342")[1] == "epub"
+            data["library"]["items"]["gutenberg:1342"]["downloaded"] = {"format": "epub", "size": 7, "at": "x"}
+            files.delete("gutenberg:1342")
+            assert reading.reconcile_downloads(data, files.exists)
+            assert data["library"]["items"]["gutenberg:1342"]["downloaded"] is None
+        finally:
+            storage.FILE = old_file
+
+    # --- LibraryPage and the reader with patched storage and a stubbed network
+    saved = deepcopy(SAMPLE)
+    SAMPLE["library"] = deepcopy(storage.LIBRARY_DEFAULT)
+    patch_storage(library_page, reader_page)
+    old_json, old_text, old_download = catalog.fetch_json, catalog.fetch_text, files.download
+    catalog.fetch_json, catalog.fetch_text = lib_fake_json, lambda url, **kw: LIB_STANDARD_EBOOKS
+    downloads = []
+    files.download = lambda url, **kw: downloads.append(url) or make_epub()
+    with tempfile.TemporaryDirectory() as directory:
+        storage.FILE = os.path.join(directory, "data.json")
+        try:
+            page = library_page.LibraryPage()
+            page.load_overview()
+            assert page.overview["loaded"] and page.overview["popular"] and page.overview["new"]
+            assert page.overview["book_of_day"] and SAMPLE["library"]["book_of_day"]["date"]
+            assert all(not r["mature"] for r in page.overview["recommended"])
+            for tab in ("catalog", "shelf", "stats", "overview"):
+                page.show_tab(tab)
+                assert page.tab == tab and page.body.content is not None
+            page.show_tab("catalog")
+            page.search_field.value = "pride"
+            page._query_changed(None)
+            page.run_search()
+            assert page.results and not page.cat_loading and page.grid.controls
+            first_count = len(page.results)
+            page.load_more()
+            assert page.cat_page == 2 and len(page.results) == first_count  # same fixture: merged, no duplicates
+            page._set_filter("cat_access", "full")
+            assert all(r["access"] == "full" for r in page.displayed())
+            page.set_category("stoicism")
+            assert page.category == "stoicism"
+            page.toggle_source("google")
+            assert "google" not in SAMPLE["library"]["prefs"]["sources"]
+
+            meditations = next(r for r in gut if r["id"] == "gutenberg:2680")
+            dialog = page.open_book(meditations)
+            assert dialog is page.dialog
+            page.set_shelf(meditations, "want")
+            assert SAMPLE["library"]["items"]["gutenberg:2680"]["shelf"] == "want"
+            page.toggle_favorite(meditations)
+            assert SAMPLE["library"]["items"]["gutenberg:2680"]["favorite"] is True
+            collection = page.create_collection("Стоики", meditations)
+            assert SAMPLE["library"]["items"]["gutenberg:2680"]["collections"] == [collection["id"]]
+            page.download(meditations)
+            assert SAMPLE["library"]["items"]["gutenberg:2680"]["downloaded"]["format"] == "epub"
+            assert files.exists("gutenberg:2680") and downloads[-1].endswith("2680.epub3.images")
+            for key, _ in library_page.SHELF_SECTIONS:
+                page.set_shelf_section(key)
+                assert page.shelf == key
+            assert page.shelf == "nofile" and page.books_page.list.controls
+
+            page.read(meditations)
+            reader = page.reader
+            assert reader is not None and page.controls == [reader]
+            assert reader.doc["title"] == "Тестовая книга" and len(reader.pages()) > 1
+            reader.next_page()
+            assert reader.chapter == 0 and reader.block > 0 and reader.page_index() == 1
+            reader.prev_page()
+            assert reader.block == 0
+            reader.next_page()
+            reader.save_position()
+            stored = SAMPLE["library"]["items"]["gutenberg:2680"]
+            assert stored["position"]["block"] == reader.block and 0 < stored["progress"] < 1
+            reader.toggle_bookmark()
+            assert len(SAMPLE["library"]["items"]["gutenberg:2680"]["bookmarks"]) == 1
+            reader.toggle_bookmark()
+            assert SAMPLE["library"]["items"]["gutenberg:2680"]["bookmarks"] == []
+            reader.toggle_bookmark()
+            reader.highlight(0, reader.block, "green")
+            assert SAMPLE["library"]["items"]["gutenberg:2680"]["highlights"][0]["color"] == "green"
+            reader.add_note(0, reader.block, "Важная мысль")
+            assert SAMPLE["library"]["items"]["gutenberg:2680"]["notes"][0]["text"] == "Важная мысль"
+            assert reader.search("мудреца") and reader.block_menu(0, 1) is reader.sheet
+            reader.open_toc()
+            reader.goto(1, 0)
+            assert reader.chapter == 1
+            from library import lookup
+
+            def fake_lookup(url, **kw):
+                if "wiktionary" in url:
+                    return {"ru": [{"partOfSpeech": "Noun", "definitions": [
+                        {"definition": "<i>книжн.</i> умный человек<script>x()</script>"}]}]}
+                if "mymemory" in url:
+                    assert "langpair=ru%7Cen" in url
+                    return {"responseStatus": 200, "responseData": {"translatedText": "sage"}}
+                raise AssertionError(url)
+
+            old_lookup = lookup.fetch_json
+            lookup.fetch_json = fake_lookup
+            try:
+                reader.open_lookup("Слово мудреца", "define")
+                reader.lookup_run("мудреца,")
+                assert reader.lookup_result == [{"pos": "Noun", "text": "книжн. умный человек"}]
+                reader.lookup_run("мудреца", "translate")
+                assert reader.lookup_result == "sage", reader.lookup_result
+                lookup.fetch_json = lambda url, **kw: {"responseStatus": "429", "responseData": {
+                    "translatedText": "MYMEMORY WARNING: YOU USED ALL AVAILABLE FREE TRANSLATIONS"}}
+                reader.lookup_run("мудреца", "translate")
+                assert "лимит" in reader.lookup_result["error"]
+            finally:
+                lookup.fetch_json = old_lookup
+            reader.set_setting("theme", "sepia")
+            reader.set_setting("mode", "scroll")
+            assert SAMPLE["library"]["prefs"]["reader"]["theme"] == "sepia"
+            reader.set_setting("mode", "paged")
+            for _ in range(200):
+                reader.next_page()
+            assert reader.at_end and reader.chapter == len(reader.doc["chapters"]) - 1
+            reader.timer.seconds = 95  # 95 seconds of active reading
+            result = reader.close()
+            assert result["seconds"] == 95 and page.reader is None and page.controls == [page.main]
+            session = SAMPLE["library"]["sessions"][0]
+            assert session["book"] == "gutenberg:2680" and session["seconds"] == 95
+            assert SAMPLE["library"]["items"]["gutenberg:2680"]["seconds"] == 95
+            assert any(a["id"] == "read_first" for a in SAMPLE["achievements"])
+
+            page.upload_bytes(make_epub(), "my-book.epub", open_after=False)
+            local = [i for i in SAMPLE["library"]["items"].values() if i.get("local")]
+            assert len(local) == 1 and local[0]["source"] == "local" and local[0]["downloaded"]["format"] == "epub"
+            assert files.read_cover(local[0]["id"]) == LIB_PNG + b"cover"
+            assert not page.upload_bytes(b"MZ\x00", "virus.exe")
+            page.upload_bytes(b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY e "e">]><FictionBook/>', "bad.fb2")
+            assert "DOCTYPE" in page.upload_error
+
+            SAMPLE["library"]["prefs"]["reminder"] = {"enabled": True, "time": "21:00"}
+            reminders = []
+            page.on_reminder = reminders.append
+            assert page.check_reminder(datetime(2030, 5, 1, 21, 0))
+            assert not page.check_reminder(datetime(2030, 5, 1, 21, 0))  # once a day
+            assert reminders and "почитать" in reminders[0]
+            page.show_tab("stats")
+            assert page.save_goal("30") and SAMPLE["library"]["goal_minutes"] == 30
+            assert not page.save_goal("0")
+            page.set_pref("categories", "history")
+            assert "history" in SAMPLE["library"]["prefs"]["categories"]
+        finally:
+            storage.FILE = old_file
+            catalog.fetch_json, catalog.fetch_text, files.download = old_json, old_text, old_download
+            SAMPLE.clear()
+            SAMPLE.update(saved)
+
+
 def main():
     check_storage_roundtrip()
     check_backup_and_restore()
@@ -500,8 +1127,10 @@ def main():
     wake_up = [alarm for alarm in SAMPLE["alarms"] if alarm["label"] == "Пробуждение"]
     assert wake_up == [{"time": "08:15", "label": "Пробуждение"}]
     check_home_and_habits(dashboard, habits, settings)
+    check_library()
     check_navigation()
-    print(f"OK: {len(pages)} pages, backup/restore, sleep, focus stats, web storage, mobile and desktop navigation")
+    print(f"OK: {len(pages)} pages, backup/restore, sleep, focus stats, web storage, library and reader, "
+          "mobile and desktop navigation")
 
 
 if __name__ == "__main__":

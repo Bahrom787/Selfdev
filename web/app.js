@@ -11,6 +11,7 @@ const DEFAULT = {
   schedule: [], goals: [], alarms: [], events: [], habits: [], diary: [], theme: "light",
   water: [], sleep: [], books: [], balance: {}, achievements: [], gratitude: [],
   breathing_sessions: 0, burnout_checks: [], pomodoro: {}, reduce_motion: false,
+  library: {}, // e-library: shelves, progress, notes, reading time (docs/library.md); book files live in IndexedDB
 };
 let LAST_PROBLEM = null;
 
@@ -49,9 +50,16 @@ function validate(data) {
     if (!Number.isInteger(c) || c < 0) throw new InvalidData("Статистика Pomodoro имеет неверный формат");
   }
   if (!["light", "dark"].includes(data.theme ?? "light")) throw new InvalidData("Неизвестная тема оформления");
+  if ("library" in data && self.LibraryCore) {
+    try { LibraryCore.validateLibrary(data.library); } catch (e) { throw new InvalidData(e.message); }
+  }
   return data;
 }
-function withDefaults(d) { for (const [k, v] of Object.entries(DEFAULT)) if (!(k in d)) d[k] = clone(v); return d; }
+function withDefaults(d) {
+  for (const [k, v] of Object.entries(DEFAULT)) if (!(k in d)) d[k] = clone(v);
+  if (self.LibraryCore) LibraryCore.libraryDefaults(d.library);
+  return d;
+}
 function readData(raw) { return raw === null ? null : withDefaults(validate(JSON.parse(raw))); }
 
 let CACHE = null;
@@ -235,6 +243,13 @@ const ICONS = {
   phone: '<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/>',
   laptop: '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>',
   share: '<path d="M12 3v12M7 8l5-5 5 5M5 12v8h14v-8"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
+  text: '<path d="M4 19l5-14 5 14M6 14h6M15 19l3-8 3 8M16 16.5h4"/>',
+  bookmark: '<path d="M6 3h12v18l-6-4.5L6 21z"/>',
+  sound: '<path d="M4 9h4l5-4v14l-5-4H4zM17 9a4 4 0 0 1 0 6M19.5 6.5a8 8 0 0 1 0 11"/>',
+  note: '<path d="M5 3h10l4 4v14H5zM14 3v5h5M8 12h8M8 16h5"/>',
+  expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
 };
 const icon = (name) => { const s = svg("svg", { class: "i", viewBox: "0 0 24 24", "aria-hidden": "true" }); s.innerHTML = ICONS[name] || ""; return s; };
 
@@ -358,7 +373,7 @@ const SECTIONS = [
   { id: "water", title: "Вода", icon: "water", render: renderWater },
   { id: "sleep", title: "Сон", icon: "moon", render: renderSleep },
   { id: "diary", title: "Дневник", icon: "diary", render: renderDiary },
-  { id: "books", title: "Книги", icon: "book", render: renderBooks },
+  { id: "books", title: "Книги", icon: "book", render: renderLibrary },
   { id: "balance", title: "Баланс", icon: "donut", render: renderBalance },
   { id: "mood", title: "Настроение", icon: "mood", render: renderMood },
   { id: "breathing", title: "Дыхание", icon: "air", render: renderBreathing },
@@ -483,6 +498,7 @@ const ACHIEVEMENTS = [
   ["balanced", "⚖️", "Баланс", "Оцени все сферы жизни", (d) => Object.keys(d.balance).length >= 8],
   ["sleep_7", "🛌", "Здоровый сон", "Спи 7+ часов", (d) => d.sleep.some((s) => s.hours >= 7)],
   ["zen", "🧘", "Дзен", "Заверши дыхательную сессию", (d) => (d.breathing_sessions || 0) >= 1],
+  ...LibraryCore.READING_ACHIEVEMENTS, // read_first, read_week, read_book, read_10h: the same ids as on desktop
 ];
 function checkAchievements(announce = true) {
   const d = load();
@@ -1049,6 +1065,7 @@ function checkAlarms() {
     const key = `${today}|task|${t.reminder}|${t.text}`;
     if (t.reminder === hm && !fired.has(key)) { fired.add(key); notify("Напоминание", t.text); }
   }
+  libraryReminder(hm, today, fired);
   for (const k of fired) if (!k.startsWith(today)) fired.delete(k);
 }
 

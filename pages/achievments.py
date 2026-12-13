@@ -2,6 +2,7 @@ import flet as ft
 from storage import load, save
 from datetime import datetime
 from ui import update_if_mounted
+from library.reading import READING_ACHIEVEMENTS
 
 ACHIEVEMENTS = [
     ("first_diary", "📝 Первая запись", "Создай запись в дневнике", lambda d: len(d["diary"]) >= 1),
@@ -16,6 +17,8 @@ ACHIEVEMENTS = [
     ("sleep_7", "🛌 Здоровый сон", "Спи 7+ часов",
      lambda d: any(s["hours"] >= 7 for s in d["sleep"])),
     ("zen", "🧘 Дзен", "Заверши дыхательную сессию", lambda d: d.get("breathing_sessions", 0) >= 1),
+    # Library: «📖 Первая страница», «📅 Неделя чтения», «🏁 Первая книга», «⏳ 10 часов чтения».
+    *READING_ACHIEVEMENTS,
 ]
 
 def check_and_unlock(data):
