@@ -14,13 +14,6 @@ const urls = [
   ["Standard Ebooks feed", LC.STANDARD_EBOOKS_FEED],
   ["Gutenberg EPUB file", "https://www.gutenberg.org/ebooks/2600.epub3.images"],
   ["Gutenberg TXT file", "https://www.gutenberg.org/ebooks/2600.txt.utf-8"],
-  // Probes for a browser-readable copy of Gutenberg files (the main site sends no CORS header).
-  ["Gutendex search+lang", "https://gutendex.com/books/?languages=ru&search=%D1%82%D0%BE%D0%BB%D1%81%D1%82%D0%BE%D0%B9"],
-  ["Gutendex ids", "https://gutendex.com/books/?ids=2600,1342"],
-  ["IA gutenberg search", "https://archive.org/advancedsearch.php?q=collection%3Agutenberg+AND+title%3A%28war+and+peace%29&fl%5B%5D=identifier&fl%5B%5D=title&rows=3&output=json"],
-  ["IA OL public search", "https://openlibrary.org/search.json?q=tolstoy&has_fulltext=true&ebook_access=public&fields=key,title,ia,ebook_access&limit=3"],
-  ["IA download (OL scan)", "https://archive.org/download/warandpeace00tols/warandpeace00tols.pdf"],
-  ["IA download djvu txt", "https://archive.org/download/warandpeace00tols/warandpeace00tols_djvu.txt"],
 ];
 (async () => {
   for (const [name, url] of urls) {
@@ -38,5 +31,36 @@ const urls = [
       console.log(`${name}: FAILED after ${Date.now() - t0} ms: ${e.name} ${e.message} ${e.cause ? e.cause.code || e.cause.message : ""}`);
     }
     console.log(`   ${url}`);
+  }
+  // Can a browser read Project Gutenberg books from the Internet Archive copy?
+  const H = { headers: { Origin: ORIGIN }, signal: AbortSignal.timeout(25000) };
+  for (const q of ["collection:gutenberg AND title:(war and peace)", "collection:gutenberg AND title:(pride and prejudice)", "collection:gutenberg AND creator:(Толстой)"]) {
+    try {
+      const sr = await (await fetch("https://archive.org/advancedsearch.php?" + new URLSearchParams({ q, "fl[]": "identifier", rows: "3", output: "json" }), H)).json();
+      const ids = (sr.response?.docs || []).map((x) => x.identifier);
+      console.log(`IA ${q}: ${ids.join(", ")}`);
+      if (!ids[0]) continue;
+      const meta = await (await fetch(`https://archive.org/metadata/${ids[0]}`, H)).json();
+      console.log(`   meta keys: ${Object.keys(meta).join(",")}, gutenberg id fields: ${JSON.stringify({ source: meta.metadata?.source, identifier: meta.metadata?.identifier, ext: meta.metadata?.["external-identifier"] })}`);
+      const files = (meta.files || []).map((f) => f.name);
+      console.log(`   files: ${files.slice(0, 15).join(" | ")}`);
+      const pick = files.find((f) => /\.epub$/i.test(f)) || files.find((f) => /\.txt$/i.test(f));
+      if (pick) {
+        const t0 = Date.now();
+        const res = await fetch(`https://archive.org/download/${ids[0]}/${encodeURIComponent(pick)}`, H);
+        const b = await res.arrayBuffer();
+        console.log(`   download ${pick}: ${res.status} in ${Date.now() - t0} ms, CORS=${res.headers.get("access-control-allow-origin")}, ${b.byteLength} bytes -> ${res.url}`);
+      }
+    } catch (e) { console.log(`IA ${q}: FAILED ${e.message}`); }
+  }
+  // Public CORS relays (third parties), only to see whether any would work.
+  for (const relay of ["https://api.allorigins.win/raw?url=", "https://corsproxy.io/?url=", "https://api.codetabs.com/v1/proxy/?quest="]) {
+    const target = "https://www.gutenberg.org/cache/epub/2600/pg2600-images-3.epub";
+    const t0 = Date.now();
+    try {
+      const res = await fetch(relay + encodeURIComponent(target), H);
+      const b = await res.arrayBuffer();
+      console.log(`relay ${relay}: ${res.status} in ${Date.now() - t0} ms, CORS=${res.headers.get("access-control-allow-origin")}, ${b.byteLength} bytes, type=${res.headers.get("content-type")}`);
+    } catch (e) { console.log(`relay ${relay}: FAILED after ${Date.now() - t0} ms ${e.message}`); }
   }
 })();
