@@ -21,28 +21,6 @@ AFTER_SAVE = []  # callbacks run after each successful save (the web build persi
 EXPORT_APP = "SelfDev"
 EXPORT_FORMAT = 1
 
-LIBRARY_SOURCES = ["gutenberg", "openlibrary", "google", "wikisource", "standardebooks"]
-
-# The e-library section (docs/library.md, section 1). Shared with the web build.
-LIBRARY_DEFAULT = {
-    "version": 1,
-    "goal_minutes": 20,
-    "items": {},
-    "collections": [],
-    "days": {},
-    "sessions": [],
-    "book_of_day": None,
-    "prefs": {
-        "categories": [],
-        "languages": ["ru", "en"],
-        "age": "adult",
-        "sources": list(LIBRARY_SOURCES),
-        "reminder": {"enabled": False, "time": "21:00"},
-        "habit_link": True,
-        "reader": {"theme": "light", "font": "serif", "size": 18, "line": 1.6, "width": 680, "mode": "paged"},
-    },
-}
-
 DEFAULT = {
     "schedule": [], "goals": [], "alarms": [], "events": [],
     "habits": [], "diary": [], "theme": "light",
@@ -50,7 +28,6 @@ DEFAULT = {
     "balance": {}, "achievements": [], "gratitude": [],
     "breathing_sessions": 0, "burnout_checks": [],
     "pomodoro": {}, "reduce_motion": False,
-    "library": deepcopy(LIBRARY_DEFAULT),
 }
 
 # What went wrong during the last load(), for main.py to show:
@@ -103,61 +80,13 @@ def validate(data):
             raise InvalidData("Статистика Pomodoro имеет неверный формат")
     if data.get("theme", "light") not in ("light", "dark"):
         raise InvalidData("Неизвестная тема оформления")
-    if "library" in data:
-        _validate_library(data["library"])
     return data
-
-
-def _validate_library(lib):
-    if not isinstance(lib, dict):
-        raise InvalidData("Раздел «library» имеет неверный формат")
-    items = lib.get("items", {})
-    if not isinstance(items, dict):
-        raise InvalidData("Книги библиотеки записаны в неверном формате")
-    for key, item in items.items():
-        if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not isinstance(item.get("title"), str):
-            raise InvalidData("В библиотеке есть книга без названия или идентификатора")
-    days = lib.get("days", {})
-    if not isinstance(days, dict) or any(not _is_number(v) or v < 0 for v in days.values()):
-        raise InvalidData("Время чтения по дням записано в неверном формате")
-    sessions = lib.get("sessions", [])
-    if not isinstance(sessions, list) or any(not isinstance(s, dict) for s in sessions):
-        raise InvalidData("История чтения записана в неверном формате")
-    if "goal_minutes" in lib:
-        goal = lib["goal_minutes"]
-        if not _is_number(goal) or not 1 <= goal <= 600:
-            raise InvalidData("Цель чтения должна быть от 1 до 600 минут")
-    for key in ("collections",):
-        if key in lib and not isinstance(lib[key], list):
-            raise InvalidData("Коллекции библиотеки записаны в неверном формате")
-    if "prefs" in lib and not isinstance(lib["prefs"], dict):
-        raise InvalidData("Настройки библиотеки записаны в неверном формате")
-
-
-def _fill(target, defaults):
-    """Add missing keys from ``defaults`` (recursively for nested settings)."""
-    for key, value in defaults.items():
-        if key not in target:
-            target[key] = deepcopy(value)
-        elif isinstance(value, dict) and value and isinstance(target[key], dict):
-            _fill(target[key], value)
-    return target
-
-
-def library_defaults(lib):
-    """Complete a library section from an older copy without touching what is there."""
-    _fill(lib, LIBRARY_DEFAULT)
-    if not isinstance(lib.get("book_of_day"), (dict, type(None))):
-        lib["book_of_day"] = None
-    lib["collections"] = [c for c in lib["collections"] if isinstance(c, dict) and isinstance(c.get("id"), str)]
-    return lib
 
 
 def _with_defaults(data):
     for key, value in DEFAULT.items():
         if key not in data:
             data[key] = deepcopy(value)
-    library_defaults(data["library"])
     return data
 
 
@@ -184,7 +113,7 @@ def load():
     global LAST_PROBLEM
     with _LOCK:
         if not os.path.exists(FILE):
-            return _with_defaults(deepcopy(DEFAULT))
+            return deepcopy(DEFAULT)
         try:
             return _read(FILE)
         except _READ_ERRORS:

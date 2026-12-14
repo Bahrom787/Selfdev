@@ -10,7 +10,6 @@ trap 'rm -rf "$STAGE"' EXIT
 # Only the app's own files go into the web package (no data, tests or docs).
 cp "$ROOT"/main.py "$ROOT"/ui.py "$ROOT"/storage.py "$ROOT"/web_store.py "$ROOT"/requirements.txt "$STAGE"/
 cp -r "$ROOT"/pages "$STAGE"/pages
-cp -r "$ROOT"/library "$STAGE"/library
 cp -r "$ROOT"/assets "$STAGE"/assets
 printf '[tool.flet]\nproduct = "SelfDev"\n' > "$STAGE"/pyproject.toml
 find "$STAGE" -name __pycache__ -prune -exec rm -rf {} +

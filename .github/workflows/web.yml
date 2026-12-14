@@ -28,8 +28,6 @@ jobs:
         run: |
           node --check web/app.js
           node --check web/sw.js
-          for f in web/library-core.js web/library-formats.js web/library.js web/library-reader.js; do node --check "$f"; done
-          node tests/library_core.test.js
 
       - name: Install Flet
         run: pip install -r requirements.txt "flet[cli,web]==0.86.5"
