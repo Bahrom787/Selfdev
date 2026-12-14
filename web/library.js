@@ -475,16 +475,25 @@ function libHome() {
   const rowBox = (title) => { const box = h("div", { class: "shelf-row" }); rows.append(h("section", { class: "stack" }, h("h2", { class: "section" }, title), box)); return box; };
   const fill = (box, items, emptyText) => box.replaceChildren(...(items.length ? items.map((r) => bookCard(r, { small: true })) : [h("p", { class: "muted" }, emptyText)]));
   const dayBox = h("div", { class: "card s-12 day-book" });
-  const recBox = rowBox("Рекомендовано для тебя"), popBox = rowBox("Популярные"), newBox = rowBox("Новые поступления");
+  const recBox = rowBox("Рекомендовано для тебя");
   const top = LC.topCategories(LC.profile(d), 1)[0] || (p.categories || [])[0] || "self_dev";
   const intBox = rowBox(`По интересам: ${LC.CAT[top].label}`);
   const langs = p.languages && p.languages.length ? p.languages : ["ru", "en"];
-  // Each row loads on its own, so one slow source never holds back the others.
-  const results = { pop: null, fresh: null, interest: null };
+  // The row loads on its own, so the rest of the overview never waits for it.
+  const results = { interest: null };
+  const srcs = p.sources || LC.SOURCES, quick = srcs.filter((s) => s !== "gutenberg");
   const rowsDef = {
-    pop: [popBox, () => searchCatalog({ languages: langs, sort: "popular", sources: ["gutenberg"] })],
-    fresh: [newBox, () => searchCatalog({ languages: langs, sort: "new", sources: ["gutenberg"] })],
-    interest: [intBox, () => searchCatalog({ category: top, languages: langs, sources: p.sources })],
+    interest: [intBox, () => searchCatalog({ category: top, languages: langs, sources: quick.length ? quick : srcs })],
+  };
+  // Gutendex answers topic queries slowly or not at all, so its books join the row later and its silence shows no error.
+  const lateGutenberg = () => {
+    if (!quick.length || !srcs.includes("gutenberg")) return;
+    withDeadline(searchCatalog({ category: top, languages: langs, sources: ["gutenberg"] }), 20000).then((r) => {
+      if (!r.items.length || !intBox.isConnected) return;
+      results.interest = LC.merge([...(results.interest || []), ...r.items]);
+      fill(intBox, results.interest.slice(0, 15), "Пока пусто");
+      refreshPicks();
+    }).catch(() => {});
   };
   const pending = new Set();
   function refreshPicks() {
@@ -514,6 +523,7 @@ function libHome() {
       if (r.failedAll || (!r.items.length && r.errors.length)) throw new LibError(r.errors.length > 1 ? "Источники сейчас не ответили. Проверь интернет или попробуй ещё раз." : r.errors[0] || "Источник не ответил");
       results[key] = r.items;
       fill(box, r.items.slice(0, 15), "Пока пусто");
+      if (key === "interest") lateGutenberg();
     } catch (e) {
       results[key] = null;
       box.replaceChildren(retryNote(e.message || "Не удалось загрузить", () => loadRow(key)));

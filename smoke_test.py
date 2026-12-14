@@ -840,7 +840,7 @@ def check_library():
         try:
             page = library_page.LibraryPage()
             page.load_overview()
-            assert page.overview["loaded"] and page.overview["popular"] and page.overview["new"]
+            assert page.overview["loaded"] and page.overview["interest"] and "popular" not in page.overview
             assert page.overview["book_of_day"] and SAMPLE["library"]["book_of_day"]["date"]
             assert all(not r["mature"] for r in page.overview["recommended"])
             for tab in ("catalog", "shelf", "stats", "overview"):

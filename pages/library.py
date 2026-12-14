@@ -61,7 +61,7 @@ class LibraryPage(ft.Column):
         self.dialog = None
         self.docs = {}
         self._reminded = None
-        self.overview = {"loaded": False, "loading": False, "popular": [], "new": [], "interest": [],
+        self.overview = {"loaded": False, "loading": False, "interest": [],
                          "interest_cat": None, "recommended": [], "book_of_day": None, "errors": {}}
         self.books_page = BooksPage()
 
@@ -144,7 +144,7 @@ class LibraryPage(ft.Column):
 
     # ------------------------------------------------------------- overview
     def load_overview(self, auto=False):
-        """Fetch popular, new and interest books, then recommendations and the book of the day."""
+        """Fetch books on the reader's main interest, then recommendations and the book of the day."""
         if auto and not self.mounted():
             return
         if self.overview["loading"]:
@@ -157,9 +157,7 @@ class LibraryPage(ft.Column):
         interest_cat = top[0]
 
         def work():
-            answers = {"popular": catalog.popular(languages),
-                       "new": catalog.new_arrivals(languages),
-                       "interest": catalog.search("", 1, [interest_cat], languages,
+            answers = {"interest": catalog.search("", 1, [interest_cat], languages,
                                                   [s for s in ("gutenberg", "openlibrary") if s in self.cat_sources]
                                                   or ["gutenberg"])}
             return answers
@@ -186,12 +184,10 @@ class LibraryPage(ft.Column):
                 errors[f"{key}:{source}"] = f"{catalog.SOURCE_LABELS.get(source, source)}: {message}"
         visible = lambda items: [r for r in items if recommend.age_ok(r, reading.prefs(data)["age"])]  # noqa: E731
         self.overview.update({
-            "popular": visible(answers["popular"]["items"])[:20],
-            "new": visible(answers["new"]["items"])[:20],
             "interest": visible(answers["interest"]["items"])[:20],
             "interest_cat": interest_cat, "errors": errors,
         })
-        pool = answers["popular"]["items"] + answers["interest"]["items"] + answers["new"]["items"]
+        pool = answers["interest"]["items"]
         self.overview["recommended"] = recommend.recommend(data, pool, 16)
         book, changed = recommend.book_of_day(data, recommend.filter_allowed(data, pool))
         self.overview["book_of_day"] = book
@@ -270,8 +266,6 @@ class LibraryPage(ft.Column):
             self._section("Рекомендовано для тебя", self.overview["recommended"], loading,
                           "Добавь интересы во вкладке «Статистика» или прочитай пару книг — подборка станет точнее.",
                           ft.Icons.AUTO_AWESOME),
-            self._section("Популярные книги", self.overview["popular"], loading, "Не удалось загрузить список."),
-            self._section("Новые поступления", self.overview["new"], loading, "Не удалось загрузить новинки."),
             self._section(f"По твоим интересам · {cats.label(interest)}" if interest else "По твоим интересам",
                           self.overview["interest"], loading, "Выбери интересы во вкладке «Статистика»."),
         ]
