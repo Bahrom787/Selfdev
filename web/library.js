@@ -140,10 +140,13 @@ async function fetchStandardEbooks() {
   if (doc.getElementsByTagName("parsererror").length) return [];
   return LC.normalizeStandardEbooks(doc);
 }
+// Standard Ebooks sends no CORS header on its feed, so a browser can't read it (the desktop app can).
+const BROWSER_BLOCKED = new Set(["standardebooks"]);
+const SOURCE_DEADLINE = 12000; // a slow source is reported, the others are shown without waiting for it
 /** One page of results from every enabled source, merged without duplicates. */
 async function searchCatalog({ query = "", category = "", languages = [], page = 1, sort = "", sources = LC.SOURCES }) {
   const jobs = [];
-  const on = (s) => sources.includes(s);
+  const on = (s) => sources.includes(s) && !BROWSER_BLOCKED.has(s);
   if (on("gutenberg")) jobs.push(["gutenberg", libFetch(LC.gutendexUrl(query, page, category, languages, sort)).then((raw) => ({ items: LC.normalizeGutendex(raw), more: !!raw?.next }))]);
   const ol = LC.openlibraryUrl(query, page, category, languages, sort);
   if (on("openlibrary") && ol) jobs.push(["openlibrary", libFetch(ol).then((raw) => ({ items: LC.normalizeOpenlibrary(raw, languages), more: LC.openlibraryMore(raw, page) }))]);
@@ -159,7 +162,10 @@ async function searchCatalog({ query = "", category = "", languages = [], page =
   if (on("standardebooks") && page === 1 && (!languages.length || languages.includes("en"))) {
     jobs.push(["standardebooks", fetchStandardEbooks().then((items) => ({ items: items.filter((r) => LC.matches(r, query) && (!category || r.categories.includes(category))), more: false }))]);
   }
-  const settled = await Promise.allSettled(jobs.map((j) => j[1]));
+  // Gutendex answers its plain list fast, but a search or topic filter often takes 15+ seconds or fails;
+  // the request keeps going in the background and fills the cache for the next try.
+  const slow = (src) => src === "gutenberg" && (query || category);
+  const settled = await Promise.allSettled(jobs.map(([src, job]) => withDeadline(job, slow(src) ? 7000 : SOURCE_DEADLINE)));
   const lists = [], errors = [];
   let more = false;
   settled.forEach((s, i) => {
@@ -200,12 +206,17 @@ async function reconcileDownloads() {
 }
 
 /** Fetches a readable file for a record: tries each format the source offers. Returns {bytes, format, html?}. */
+// Hosts checked to send book files without a CORS header: a page on another site (SelfDev on
+// GitHub Pages) can link to these files but can't read them. The user downloads such a file and adds it.
+const FILE_NO_CORS = /(^|\.)(gutenberg\.org|archive\.org|standardebooks\.org)$/;
+const fileBlocked = (url) => { try { return FILE_NO_CORS.test(new URL(url).hostname); } catch (_) { return true; } };
 async function downloadBook(rec, onProgress) {
   const order = rec.source === "wikisource" ? ["html", "epub"] : ["epub", "fb2", "txt", "html", "pdf"];
   const errors = [];
   for (const fmt of order) {
     const url = rec.formats && rec.formats[fmt];
     if (!url) continue;
+    if (rec.source !== "wikisource" && fileBlocked(url)) { errors.push(new LibError("Сайт источника не разрешает браузеру скачивать файл для другого сайта", "blocked")); continue; }
     try {
       if (rec.source === "wikisource" && fmt === "html") return { format: "html", bytes: new TextEncoder().encode(await wikisourceHtml(rec, onProgress)) };
       const bytes = await libFetch(url, { type: "bytes", onProgress });
@@ -345,8 +356,24 @@ async function downloadForOffline(rec) {
     checkAchievements(); refreshLibrary();
     if (document.getElementById("dialog").open) openBookDetail(rec);
   } catch (e) {
-    t.fail(e.message || "Не удалось скачать книгу");
+    if (e.kind === "blocked" || e.kind === "http") { t.close(); manualFileDialog(rec); }
+    else t.fail(e.message || "Не удалось скачать книгу");
   }
+}
+/** The source won't hand the file to the browser: offer to save it from the source and add it here. */
+function manualFileDialog(rec) {
+  const file = ["epub", "fb2", "txt", "pdf", "html"].map((f) => [f, LC.safeUrl(rec.formats && rec.formats[f])]).find(([, u]) => u);
+  const online = LC.safeUrl(rec.read_url || rec.source_url);
+  const src = LC.SOURCE_LABELS[rec.source] || "Источник";
+  openDialog("Как открыть эту книгу", h("div", { class: "stack" },
+    h("p", { style: { margin: 0 } }, `${src} не разрешает браузеру передавать файлы книг другим сайтам, поэтому SelfDev не может скачать её сам. Это ограничение источника, а не ошибка.`),
+    h("ol", { class: "steps" },
+      file ? h("li", null, `Нажми «Скачать ${file[0].toUpperCase()}» — файл сохранится на устройство.`) : null,
+      h("li", null, "Нажми «Добавить файл» и выбери этот файл. Книга откроется здесь, а прогресс, закладки и заметки будут сохраняться как обычно."),
+      online ? h("li", null, "Или читай сразу на сайте источника.") : null)),
+    [file && h("a", { class: "btn", href: file[1], target: "_blank", rel: "noopener noreferrer", download: "" }, icon("download"), `Скачать ${file[0].toUpperCase()}`),
+      btn("Добавить файл", () => { closeDialog(); uploadBook(rec); }, { kind: "outline", icon: "upload" }),
+      online && h("a", { class: "btn quiet", href: online, target: "_blank", rel: "noopener noreferrer" }, icon("external"), "Читать у источника")]);
 }
 function toastProgress(text) {
   const box = document.getElementById("toasts");
@@ -355,12 +382,13 @@ function toastProgress(text) {
   box.append(t);
   const close = (delay) => setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 300); }, delay);
   return { set: (s) => { span.textContent = s; }, done: (s) => { t.replaceChildren(icon("check"), h("span", { class: "grow" }, s)); close(3000); },
-    fail: (s) => { t.classList.add("bad"); t.replaceChildren(icon("info"), h("span", { class: "grow" }, s)); close(7000); } };
+    fail: (s) => { t.classList.add("bad"); t.replaceChildren(icon("info"), h("span", { class: "grow" }, s)); close(7000); }, close: () => close(0) };
 }
 const formatBytes = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} МБ` : `${Math.max(1, Math.round(n / 1024))} КБ`);
 
 /* ================================================================ upload */
-function uploadBook() {
+function uploadBook(target = null) {
+  if (target && !(target.id)) target = null; // called from a click event
   const picker = h("input", { type: "file", accept: LF.ACCEPT, style: { display: "none" } });
   picker.onchange = async () => {
     const file = picker.files[0];
@@ -381,6 +409,15 @@ function uploadBook() {
       } else {
         meta = { title: parsed.title && parsed.title !== "Без названия" ? parsed.title : meta.title, authors: parsed.authors, lang: parsed.lang };
         for (const u of parsed.urls || []) URL.revokeObjectURL(u);
+      }
+      if (target) {
+        // A file saved from the source: it belongs to the catalog book, so its progress and notes stay together.
+        update((d) => { LC.addToLibrary(d, target, "reading"); });
+        await storeFile(target.id, bytes, format, { cover: await fetchCover(LC.safeUrl(target.cover)) });
+        t.done(`Файл добавлен к «${target.title}»`);
+        checkAchievements(); refreshLibrary();
+        openReader(target);
+        return;
       }
       const id = LC.newId("local");
       const rec = LC.record({ id, title: meta.title, authors: meta.authors, lang: LC.normalizeLang(meta.lang), source: "local", access: "full", local: true });
@@ -426,38 +463,67 @@ function continueCard() {
     h("div", { class: "stack tight grow" }, h("b", null, it.title), h("span", { class: "muted small" }, (it.authors || []).join(", ")), progress(it.progress || 0), h("span", { class: "muted small" }, `${Math.round((it.progress || 0) * 100)}%`))),
     h("div", null, btn("Продолжить", () => openReader(it), { icon: "book" })));
 }
+/** Gives up on a slow promise after ms; the request itself may still finish and fill the cache. */
+function withDeadline(promise, ms, message = "Источник долго не отвечает. Попробуй ещё раз.") {
+  let timer;
+  return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new LibError(message, "timeout")), ms); })]).finally(() => clearTimeout(timer));
+}
+const retryNote = (text, retry) => h("div", { class: "note retry-note" }, icon("info"), h("span", { class: "grow" }, text), btn("Повторить", retry, { kind: "outline", icon: "repeat" }));
 function libHome() {
   const d = load(), p = LC.lib(d).prefs;
   const rows = h("div", { class: "stack" });
-  const rowBox = (title, key) => { const box = h("div", { class: "shelf-row" }, skeletonCards(6, true)); rows.append(h("section", { class: "stack" }, h("h2", { class: "section" }, title), box)); return box; };
+  const rowBox = (title) => { const box = h("div", { class: "shelf-row" }); rows.append(h("section", { class: "stack" }, h("h2", { class: "section" }, title), box)); return box; };
   const fill = (box, items, emptyText) => box.replaceChildren(...(items.length ? items.map((r) => bookCard(r, { small: true })) : [h("p", { class: "muted" }, emptyText)]));
-  const failBox = (box, e) => box.replaceChildren(h("div", { class: "note" }, icon("info"), e.message || "Не удалось загрузить"));
-  const dayBox = h("div", { class: "card s-12 day-book" }, h("div", { class: "skeleton-line" }));
+  const dayBox = h("div", { class: "card s-12 day-book" });
   const recBox = rowBox("Рекомендовано для тебя"), popBox = rowBox("Популярные"), newBox = rowBox("Новые поступления");
   const top = LC.topCategories(LC.profile(d), 1)[0] || (p.categories || [])[0] || "self_dev";
   const intBox = rowBox(`По интересам: ${LC.CAT[top].label}`);
   const langs = p.languages && p.languages.length ? p.languages : ["ru", "en"];
-  (async () => {
-    const [pop, fresh, interest] = await Promise.allSettled([
-      searchCatalog({ languages: langs, sort: "popular", sources: ["gutenberg"] }),
-      searchCatalog({ languages: langs, sort: "new", sources: ["gutenberg", "standardebooks"] }),
-      searchCatalog({ category: top, languages: langs, sources: p.sources }),
-    ]);
-    const ok = (r) => (r.status === "fulfilled" ? r.value.items : []);
-    if (pop.status === "fulfilled") fill(popBox, ok(pop).slice(0, 15), pop.value.failedAll ? pop.value.errors[0] : "Пока пусто"); else failBox(popBox, pop.reason);
-    if (fresh.status === "fulfilled") fill(newBox, ok(fresh).slice(0, 15), "Пока пусто"); else failBox(newBox, fresh.reason);
-    if (interest.status === "fulfilled") fill(intBox, ok(interest).slice(0, 15), "Пока пусто"); else failBox(intBox, interest.reason);
-    const pool = LC.merge([...ok(pop), ...ok(fresh), ...ok(interest)]);
+  // Each row loads on its own, so one slow source never holds back the others.
+  const results = { pop: null, fresh: null, interest: null };
+  const rowsDef = {
+    pop: [popBox, () => searchCatalog({ languages: langs, sort: "popular", sources: ["gutenberg"] })],
+    fresh: [newBox, () => searchCatalog({ languages: langs, sort: "new", sources: ["gutenberg"] })],
+    interest: [intBox, () => searchCatalog({ category: top, languages: langs, sources: p.sources })],
+  };
+  const pending = new Set();
+  function refreshPicks() {
+    const lists = Object.values(results).filter(Boolean);
+    const pool = LC.merge(lists.flat());
     libState.pool = pool;
-    const recs = LC.recommend(load(), pool, 15);
-    fill(recBox, recs, "Добавь книги на полку или выбери любимые темы во вкладке «Чтение», и здесь появятся советы");
-    let { book: bod, changed } = LC.bookOfDay(load(), pool);
-    if (changed) { try { update((dd) => { bod = LC.bookOfDay(dd, pool).book; }); } catch (_) { /* storage full: still show it */ } }
-    dayBox.replaceChildren(...(bod ? [h("div", { class: "row nowrap", style: { alignItems: "flex-start" } }, coverEl(bod, "big"), h("div", { class: "stack tight grow" },
-      h("span", { class: "eyebrow" }, "Книга дня"), h("b", { class: "book-title big" }, bod.title), h("span", { class: "muted" }, (bod.authors || []).join(", ")),
-      bod.description && h("p", { class: "book-desc clamp" }, bod.description), h("div", { class: "row" }, btn("Подробнее", () => openBookDetail(bod), { kind: "outline" }))))]
-      : [h("p", { class: "muted" }, "Книга дня появится, когда загрузится каталог")]));
-  })();
+    if (pool.length) {
+      fill(recBox, LC.recommend(load(), pool, 15), "Добавь книги на полку или выбери любимые темы во вкладке «Чтение», и здесь появятся советы");
+      let { book: bod, changed } = LC.bookOfDay(load(), pool);
+      if (changed) { try { update((dd) => { bod = LC.bookOfDay(dd, pool).book; }); } catch (_) { /* storage full: still show it */ } }
+      if (bod) dayBox.replaceChildren(h("div", { class: "row nowrap", style: { alignItems: "flex-start" } }, coverEl(bod, "big"), h("div", { class: "stack tight grow" },
+        h("span", { class: "eyebrow" }, "Книга дня"), h("b", { class: "book-title big" }, bod.title), h("span", { class: "muted" }, (bod.authors || []).join(", ")),
+        bod.description && h("p", { class: "book-desc clamp" }, bod.description), h("div", { class: "row" }, btn("Подробнее", () => openBookDetail(bod), { kind: "outline" })))));
+    } else if (!pending.size) {
+      const again = () => { for (const k of Object.keys(rowsDef)) if (!results[k] || !results[k].length) loadRow(k); };
+      dayBox.replaceChildren(retryNote("Каталог сейчас не загрузился. Проверь интернет или попробуй ещё раз.", again));
+      recBox.replaceChildren(h("p", { class: "muted" }, "Советы появятся, когда загрузится каталог"));
+    }
+  }
+  async function loadRow(key) {
+    const [box, run] = rowsDef[key];
+    pending.add(key);
+    box.replaceChildren(...skeletonCards(6, true));
+    if (!pool0()) { dayBox.replaceChildren(h("div", { class: "skeleton-line" })); recBox.replaceChildren(...skeletonCards(6, true)); }
+    try {
+      const r = await withDeadline(run(), 20000);
+      if (r.failedAll || (!r.items.length && r.errors.length)) throw new LibError(r.errors.length > 1 ? "Источники сейчас не ответили. Проверь интернет или попробуй ещё раз." : r.errors[0] || "Источник не ответил");
+      results[key] = r.items;
+      fill(box, r.items.slice(0, 15), "Пока пусто");
+    } catch (e) {
+      results[key] = null;
+      box.replaceChildren(retryNote(e.message || "Не удалось загрузить", () => loadRow(key)));
+    } finally {
+      pending.delete(key);
+      refreshPicks();
+    }
+  }
+  const pool0 = () => Object.values(results).some((x) => x && x.length);
+  for (const k of Object.keys(rowsDef)) loadRow(k);
   const cats = h("div", { class: "cat-grid" }, LC.CATEGORIES.map((c) => h("button", { type: "button", class: "cat", onclick: () => { Object.assign(libState, { tab: "catalog", category: c.id, query: "", results: [], searched: false }); rerender(); } }, h("span", { class: "cat-ic" }, c.icon), c.label)));
   return h("div", { class: "stack" },
     h("div", { class: "grid" }, continueCard(), goalCard(), dayBox),
@@ -497,8 +563,9 @@ function libCatalog() {
     const items = libState.access ? libState.results.filter((r) => r.access === libState.access) : libState.results;
     results.replaceChildren(...items.map((r) => bookCard(r)), ...(libState.loading ? skeletonCards(libState.results.length ? 4 : 8) : []));
     status.replaceChildren(
-      ...libState.errors.map((e) => h("div", { class: "note" }, icon("info"), e)),
-      !libState.loading && libState.searched && !items.length ? empty("book", libState.errors.length ? "Источники не ответили. Проверь интернет и попробуй ещё раз." : "Ничего не нашлось. Попробуй другие слова или язык.") : null,
+      !libState.loading && libState.errors.length && items.length ? h("p", { class: "muted small", style: { margin: 0 } }, "Не все источники ответили: " + libState.errors.map((e) => e.split(":")[0]).join(", ") + ". Показано то, что пришло.") : null,
+      !libState.loading && libState.searched && !items.length && libState.errors.length ? retryNote(libState.errors.length > 1 ? "Источники сейчас не ответили. Проверь интернет или попробуй ещё раз." : libState.errors[0], newSearch) : null,
+      !libState.loading && libState.searched && !items.length && !libState.errors.length ? empty("book", "Ничего не нашлось. Попробуй другие слова или язык.") : null,
       !libState.loading && libState.more ? h("div", { class: "row center" }, btn("Показать ещё", loadMore, { kind: "outline" })) : null);
   };
   const languages = () => (libState.lang === "*" ? [] : libState.lang ? [libState.lang] : p.languages || []);
@@ -526,7 +593,7 @@ function libCatalog() {
     cleanup.push(() => io.disconnect());
   }
   return h("div", { class: "stack" }, h("div", { class: "search-box" }, icon("search"), q), filters,
-    h("p", { class: "muted small", style: { margin: 0 } }, "Источники: Project Gutenberg, Open Library, Google Books, Викитека и Standard Ebooks. Показываются только легальные открытые книги; защищённые книги открываются у источника."),
+    h("p", { class: "muted small", style: { margin: 0 } }, "Источники: Project Gutenberg, Open Library, Google Books и Викитека. Показываются только легальные открытые книги; защищённые книги открываются у источника."),
     results, status, sentinel);
 }
 
@@ -619,7 +686,7 @@ function libStats() {
           [["adult", "Взрослый"], ["teen", "Подросток: без хорроров и 18+"], ["kids", "Ребёнок: только детские книги"]].map(([v, t]) => h("option", { value: v, selected: p.age === v }, t)))),
       h("div", { class: "stack tight" }, h("span", { class: "muted small" }, "Языки книг"), multi(["ru", "en", "uz", "de", "fr", "es", "uk", "it", "la", "tr"], p.languages, langLabel, "languages")),
       h("div", { class: "stack tight" }, h("span", { class: "muted small" }, "Любимые темы для рекомендаций"), multi(LC.CATEGORIES.map((c) => c.id), p.categories, (c) => `${LC.CAT[c].icon} ${LC.CAT[c].label}`, "categories")),
-      h("div", { class: "stack tight" }, h("span", { class: "muted small" }, "Источники каталога"), multi(LC.SOURCES, p.sources, (s) => LC.SOURCE_LABELS[s], "sources"))));
+      h("div", { class: "stack tight" }, h("span", { class: "muted small" }, "Источники каталога"), multi(LC.SOURCES.filter((x) => !BROWSER_BLOCKED.has(x)), p.sources, (s) => LC.SOURCE_LABELS[s], "sources"))));
 }
 
 /* ---------------------------------------------------------------- downloads */

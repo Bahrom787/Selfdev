@@ -39,7 +39,7 @@ async function openReader(rec, at = null) {
     t.done("Приятного чтения");
   } catch (e) {
     const msg = e instanceof LibError || e instanceof LF.BookError ? e.message : "Книгу не удалось открыть";
-    t.fail(msg);
+    if (e.kind === "blocked" || e.kind === "http") t.close(); else t.fail(msg);
     try {
       update((d) => {
         const items = LC.lib(d).items, it = items[rec.id];
@@ -47,11 +47,7 @@ async function openReader(rec, at = null) {
         if (!before) delete items[rec.id]; else Object.assign(it, before);
       });
     } catch (_) { /* storage full: leave it as it is */ }
-    if (e.kind === "blocked" || e.kind === "http") {
-      const url = LC.safeUrl(item.read_url || item.source_url);
-      openDialog("Книгу не получилось загрузить", h("p", null, `${msg}. Её можно читать на сайте источника. Статические сайты вроде SelfDev не могут обойти запрет источника на загрузку из браузера.`),
-        [url && h("a", { class: "btn", href: url, target: "_blank", rel: "noopener noreferrer" }, icon("external"), "Открыть у источника"), btn("Закрыть", closeDialog, { kind: "quiet" })]);
-    }
+    if (e.kind === "blocked" || e.kind === "http") manualFileDialog(item);
   }
 }
 

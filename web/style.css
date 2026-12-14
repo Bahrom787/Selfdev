@@ -522,3 +522,5 @@ mark.hl.has-note { text-decoration: underline dotted; }
 .pdf-slot.single { margin: 0; }
 .theme-dark .pdf-slot canvas { filter: invert(.9) hue-rotate(180deg); } .theme-sepia .pdf-slot canvas { filter: sepia(.35) brightness(.97); }
 @media (max-width: 559px) { .r-top .icon-btn { width: 38px; height: 38px; } .r-today { display: none; } }
+.retry-note { align-items: center; flex-wrap: wrap; width: 100%; }
+.retry-note .btn { margin-left: auto; }
