@@ -185,6 +185,8 @@ function h(tag, props, ...kids) {
   append(el, kids);
   return el;
 }
+/* Like el.replaceChildren(...kids), but skips null/false: the DOM method would print them as "null". */
+function setKids(el, ...kids) { el.replaceChildren(); append(el, kids); return el; }
 function append(el, kids) {
   for (const k of kids.flat(Infinity)) {
     if (k == null || k === false) continue;

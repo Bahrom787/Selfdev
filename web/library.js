@@ -448,9 +448,9 @@ function renderLibrary() {
 }
 
 /* ---------------------------------------------------------------- overview */
-function goalCard() {
+function goalCard(span = "s-6 m-6") {
   const d = load(), s = LC.stats(d), ratio = Math.min(1, s.today / s.goal);
-  return card("tint-primary s-6 m-6",
+  return card(`tint-primary ${span}`,
     h("div", { class: "row between" }, h("b", null, "Цель на сегодня"), h("span", { class: "muted small" }, `Серия: ${s.streak} ${plural(s.streak, "день", "дня", "дней")}`)),
     h("div", { class: "row nowrap" }, h("div", { class: "big-num" }, `${Math.floor(s.today / 60)}`), h("div", { class: "muted" }, `из ${Math.round(s.goal / 60)} мин`)),
     progress(ratio, "var(--primary)"),
@@ -524,7 +524,7 @@ function libHome() {
   }
   const pool0 = () => Object.values(results).some((x) => x && x.length);
   for (const k of Object.keys(rowsDef)) loadRow(k);
-  const cats = h("div", { class: "cat-grid" }, LC.CATEGORIES.map((c) => h("button", { type: "button", class: "cat", onclick: () => { Object.assign(libState, { tab: "catalog", category: c.id, query: "", results: [], searched: false }); rerender(); } }, h("span", { class: "cat-ic" }, c.icon), c.label)));
+  const cats = h("div", { class: "cat-grid" }, LC.CATEGORIES.map((c) => h("button", { type: "button", class: "cat", onclick: () => { Object.assign(libState, { tab: "catalog", category: c.id, query: "", results: [], searched: false }); rerender(); } }, h("span", { class: "cat-ic" }, c.icon), h("span", { class: "cat-label" }, c.label))));
   return h("div", { class: "stack" },
     h("div", { class: "grid" }, continueCard(), goalCard(), dayBox),
     h("div", { class: "row" }, btn("Случайная книга", randomBook, { kind: "outline", icon: "repeat" })),
@@ -562,7 +562,7 @@ function libCatalog() {
   const draw = () => {
     const items = libState.access ? libState.results.filter((r) => r.access === libState.access) : libState.results;
     results.replaceChildren(...items.map((r) => bookCard(r)), ...(libState.loading ? skeletonCards(libState.results.length ? 4 : 8) : []));
-    status.replaceChildren(
+    setKids(status,
       !libState.loading && libState.errors.length && items.length ? h("p", { class: "muted small", style: { margin: 0 } }, "Не все источники ответили: " + libState.errors.map((e) => e.split(":")[0]).join(", ") + ". Показано то, что пришло.") : null,
       !libState.loading && libState.searched && !items.length && libState.errors.length ? retryNote(libState.errors.length > 1 ? "Источники сейчас не ответили. Проверь интернет или попробуй ещё раз." : libState.errors[0], newSearch) : null,
       !libState.loading && libState.searched && !items.length && !libState.errors.length ? empty("book", "Ничего не нашлось. Попробуй другие слова или язык.") : null,
@@ -668,7 +668,7 @@ function libStats() {
     onclick: (e) => { setPref((pp) => { pp[key] = pp[key].includes(v) ? pp[key].filter((x) => x !== v) : [...pp[key], v]; }); e.currentTarget.setAttribute("aria-pressed", String(prefs()[key].includes(v))); libState.searched = false; } }, labelOf(v))));
   const books = Object.values(l.items).filter((it) => it.seconds || it.progress).sort((a, b) => (b.last_opened || "").localeCompare(a.last_opened || ""));
   return h("div", { class: "stack" },
-    h("div", { class: "grid" }, goalCard(), card("s-6 m-6", h("b", null, "Время чтения"),
+    h("div", { class: "grid" }, goalCard("m-6"), card("m-6", h("b", null, "Время чтения"),
       h("div", { class: "stats" }, stat("Неделя", LC.formatDuration(s.week), "#0F766E"), stat("Месяц", LC.formatDuration(s.month), "#2563EB"), stat("Год", LC.formatDuration(s.year), "#B45309")),
       h("div", { class: "stats" }, stat("Всего", LC.formatDuration(s.total), "#7C3AED"), stat("Прочитано", `${s.books_read}`, "#15803D"), stat("Серия", `${s.streak}`, "#BE123C")))),
     card("", h("div", { class: "row between" }, h("b", null, "Календарь чтения"), h("span", { class: "muted small" }, "чем темнее, тем ближе к цели")), heat,
@@ -703,7 +703,7 @@ function libFiles() {
       items[id] && iconBtn("book", "Читать", () => openReader(items[id])),
       iconBtn("trash", "Удалить файл", async () => { await removeFile(id); rerender(); toast("Файл удалён. Прогресс и заметки остались."); }, true));
     const saved = entries.filter(([, v]) => v && !v.auto), autos = entries.filter(([, v]) => v && v.auto);
-    box.replaceChildren(
+    setKids(box,
       card("", h("div", { class: "row between" }, h("b", null, "Место на устройстве"), h("span", null, formatBytes(used))),
         est && est.quota ? h("div", { class: "stack tight" }, progress((est.usage || 0) / est.quota), h("span", { class: "muted small" }, `Всего у SelfDev в браузере: ${formatBytes(est.usage || 0)} из доступных ${formatBytes(est.quota)}`)) : null,
         h("p", { class: "muted small", style: { margin: 0 } }, "Файлы книг хранятся только в этом браузере. В резервную копию SelfDev входят прогресс, заметки и полки, но не сами файлы. Синхронизации между устройствами нет."),

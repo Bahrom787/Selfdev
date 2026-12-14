@@ -581,7 +581,7 @@ async function lookupDialog(text, mode) {
     out.replaceChildren(h("ol", { class: "defs" }, items), h("p", { class: "muted small", style: { margin: 0 } }, "Определения из Wiktionary (на английском). Подробнее на твоём языке — в Викисловаре."),
       btn("Перевести", () => lookupDialog(word, "translate"), { kind: "outline" }));
   } catch (e) {
-    out.replaceChildren(h("p", { class: "muted" }, e.message || "Не удалось найти"), mode !== "translate" ? btn("Перевести", () => lookupDialog(word, "translate"), { kind: "outline" }) : null);
+    setKids(out, h("p", { class: "muted" }, e.message || "Не удалось найти"), mode !== "translate" ? btn("Перевести", () => lookupDialog(word, "translate"), { kind: "outline" }) : null);
   }
 }
 
