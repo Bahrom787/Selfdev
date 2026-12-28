@@ -342,10 +342,10 @@ def check_home_and_habits(dashboard, habits, settings):
         assert "diary" not in screen.transfer_file()["records"]
         screen.personal["diary"].value = True
         screen.refresh_transfer()
-        assert screen.transfer_file()["records"]["diary"][0]["text"] == "Запись"
+        assert [e["text"] for e in screen.transfer_file()["records"]["diary"]] == [e["text"].strip() for e in SAMPLE["diary"]]
         assert "NOT-A-REAL-KEY" not in settings.transfer.to_json(screen.transfer_file())
         assert b"NOT-A-REAL-KEY" not in storage.export_bytes()
-    assert "дневник: 1" in screen.transfer_preview.value
+    assert f"дневник: {len(SAMPLE['diary'])}" in screen.transfer_preview.value
     assert SAMPLE == before
 
     # Restore screen: a bad file keeps the records and shows an error.
