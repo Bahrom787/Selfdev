@@ -109,7 +109,9 @@ function save(data) {
 function update(fn) { const d = load(); const r = fn(d); save(d); return r; }
 
 function exportJSON() {
-  return JSON.stringify({ app: EXPORT_APP, format: EXPORT_FORMAT, exported_at: localIso(new Date()), data: load() }, null, 2);
+  const data = load();
+  delete data.openai_key; // A key left by an old version must not travel in a file; it stays in this browser.
+  return JSON.stringify({ app: EXPORT_APP, format: EXPORT_FORMAT, exported_at: localIso(new Date()), data }, null, 2);
 }
 function parseBackup(text) {
   let payload;
@@ -368,6 +370,11 @@ const SECTIONS = [
   { id: "settings", title: "Настройки", icon: "settings", render: renderSettings },
   { id: "install", title: "Установить", icon: "download", render: renderInstall },
 ];
+// These trackers repeat what LIFEOS and 2027go do. They keep working and keep every record, but get no new features.
+const FROZEN = new Set(["tasks", "calendar", "goals", "habits", "sleep", "diary", "mood"]);
+const frozenNote = () => h("div", { class: "note frozen-note" }, icon("info"),
+  h("span", { class: "grow" }, "Раздел работает как прежде, но больше не развивается. Записи остаются здесь, их можно передать в LIFEOS и 2027go."),
+  btn("Передать", () => go("settings"), { kind: "quiet", icon: "share" }));
 const QUICK = ["home", "tasks", "habits", "diary"];
 const byId = Object.fromEntries(SECTIONS.map((s) => [s.id, s]));
 let current = "home";
@@ -387,6 +394,7 @@ function render() {
   cleanup.forEach((fn) => fn()); cleanup = [];
   const content = document.getElementById("content");
   const view = sec.render();
+  if (FROZEN.has(sec.id)) view.querySelector(".page-head").after(frozenNote());
   content.replaceChildren(view);
   document.title = sec.id === "home" ? "SelfDev" : `${sec.title} · SelfDev`;
   document.getElementById("topTitle").textContent = sec.title;
@@ -1033,23 +1041,57 @@ function renderAchievements() {
       h("div", { class: "grow stack tight" }, h("b", null, title), h("span", { class: "muted small" }, desc), got[id] && h("span", { class: "small", style: { color: "var(--primary)", fontWeight: 600 } }, `Открыто: ${prettyDate(got[id])}`))))));
 }
 
+/* ================================================================ transfer to LIFEOS and 2027go */
+const TRANSFER_NAMES = { tasks: "задачи", goals: "цели", habits: "привычки", sleep: "сон", diary: "дневник", wellbeing: "оценки состояния" };
+const countWords = (counts) => Object.entries(counts).map(([k, n]) => `${TRANSFER_NAMES[k]}: ${n}`).join(", ");
+function transferCard(saveFile) {
+  const T = SelfDevTransfer, chosen = new Set();
+  const status = h("div", { role: "status" });
+  const preview = h("div", { class: "note" });
+  const build = () => T.build(load(), [...chosen], new Date());
+  const paint = () => {
+    const { counts, left } = build();
+    preview.replaceChildren(icon("info"), h("span", null, `В файл войдут ${countWords(counts)}.`,
+      Object.keys(left).length ? ` Без названия или с неверной датой, останутся только в SelfDev: ${countWords(left)}.` : ""));
+  };
+  const personal = (key, label) => h("label", { class: "switch" }, h("input", { type: "checkbox", onchange: (e) => { if (e.target.checked) chosen.add(key); else chosen.delete(key); paint(); } }), label);
+  const save = (kind) => async () => {
+    const file = build(), calendar = kind === "ics";
+    const name = calendar ? `selfdev-calendar-${todayKey()}.ics` : `selfdev-transfer-${todayKey()}.json`;
+    const ok = await saveFile(name, calendar ? T.toICS(file) : T.toJSON(file), calendar ? "text/calendar" : "application/json", "Записи SelfDev");
+    if (ok) status.replaceChildren(h("div", { class: "note ok" }, icon("check"), `Файл сохранён: ${name}. Записи в SelfDev не изменены.`));
+  };
+  paint();
+  return card("transfer", h("div", { class: "row nowrap", style: { color: "var(--primary)" } }, icon("share"), h("h2", { class: "section", style: { color: "var(--text)" } }, "Передать в LIFEOS и 2027go")),
+    h("div", { class: "muted small" }, "Записи копируются в файл, здесь ничего не удаляется. Ключи, переписка и настройки в файл не попадают."),
+    h("b", { class: "small" }, "Личное добавляется, только если отметить:"),
+    personal("sleep", "Сон"), personal("diary", "Дневник и настроение"), personal("wellbeing", "Оценки состояния"),
+    preview,
+    h("div", { class: "row" }, btn("Файл календаря", save("ics"), { icon: "calendar" }), btn("Все записи", save("json"), { kind: "outline", icon: "download" })),
+    h("div", { class: "muted small" }, "Календарь (.ics) с открытыми задачами и сроками целей LIFEOS и 2027go читают уже сейчас. 2027go берёт только задачи со временем и при повторе добавит их ещё раз. «Все записи» (.json) пригодятся, когда обе программы научатся их читать."),
+    status);
+}
+
 /* ================================================================ settings */
 function renderSettings() {
   const status = h("div");
   const setStatus = (text, ok) => status.replaceChildren(h("div", { class: `note ${ok ? "ok" : "bad"}` }, icon(ok ? "check" : "info"), text));
-  const exportBackup = async () => {
-    const name = `selfdev-backup-${todayKey()}.json`;
-    const blob = new Blob([exportJSON()], { type: "application/json" });
-    const file = new File([blob], name, { type: "application/json" });
+  const saveFile = async (name, content, type, title) => {
+    const blob = new Blob([content], { type });
+    const file = new File([blob], name, { type });
     // On phones, the share sheet lets you save to Files / Drive / Telegram.
     if (navigator.canShare?.({ files: [file] }) && matchMedia("(pointer: coarse)").matches) {
-      try { await navigator.share({ files: [file], title: "Резервная копия SelfDev" }); setStatus(`Резервная копия готова: ${name}`, true); return; }
-      catch (e) { if (e.name === "AbortError") return; }
+      try { await navigator.share({ files: [file], title }); return true; }
+      catch (e) { if (e.name === "AbortError") return false; }
     }
     const a = h("a", { href: URL.createObjectURL(blob), download: name });
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    setStatus(`Резервная копия сохранена: ${name}`, true);
+    return true;
+  };
+  const exportBackup = async () => {
+    const name = `selfdev-backup-${todayKey()}.json`;
+    if (await saveFile(name, exportJSON(), "application/json", "Резервная копия SelfDev")) setStatus(`Резервная копия сохранена: ${name}`, true);
   };
   const picker = h("input", { type: "file", accept: ".json,application/json", hidden: true, onchange: async (e) => {
     const f = e.target.files[0]; e.target.value = "";
@@ -1070,12 +1112,13 @@ function renderSettings() {
     openDialog("Удалить все данные?", h("p", { class: "muted", style: { margin: 0 } }, "Все задачи, привычки, записи и статистика будут удалены с этого устройства. Сначала лучше экспортировать резервную копию."),
       [btn("Отмена", closeDialog, { kind: "quiet" }), btn("Удалить всё", () => { save(clone(DEFAULT)); applyTheme(); closeDialog(); rerender(); toast("Данные удалены"); }, { kind: "quiet danger" })]);
   };
-  return h("div", { class: "view narrow" }, head("Настройки", "Резервная копия данных и оформление"),
+  return h("div", { class: "view narrow" }, head("Настройки", "Резервная копия, передача записей и оформление"),
     LAST_PROBLEM ? h("div", { class: "note bad" }, icon("info"), LAST_PROBLEM.message) : null,
     card("", h("div", { class: "row nowrap", style: { color: "var(--primary)" } }, icon("shield"), h("h2", { class: "section", style: { color: "var(--text)" } }, "Резервная копия")),
       h("div", { class: "muted small" }, "Данные хранятся только на этом устройстве, в браузере. Экспорт сохраняет все записи в файл: его можно перенести на другое устройство или открыть в настольной версии SelfDev."),
       h("div", { class: "row" }, btn("Экспортировать копию", exportBackup, { icon: "download" }), btn("Восстановить из копии", () => picker.click(), { kind: "outline", icon: "upload" }), picker),
       status),
+    transferCard(saveFile),
     card("", h("div", { class: "row nowrap", style: { color: "var(--primary)" } }, icon("motion"), h("h2", { class: "section", style: { color: "var(--text)" } }, "Оформление")),
       h("label", { class: "switch" }, dark, "Тёмная тема"),
       h("label", { class: "switch" }, motion, "Меньше анимации"),

@@ -48,6 +48,9 @@ SECTIONS = [
     ("Установить", ft.Icons.DOWNLOAD_OUTLINED),
 ]
 QUICK_SECTIONS = (0, 2, 5, 8)
+# These trackers repeat what LIFEOS and 2027go do. They keep working and keep every record, but get no new features:
+# tasks, calendar, goals, habits, sleep, diary, mood.
+FROZEN = frozenset((2, 3, 4, 5, 7, 8, 10))
 POMODORO, CALENDAR, SLEEP, MOOD, QUOTES, ALARMS, ACHIEVEMENTS, SETTINGS = 1, 3, 7, 10, 13, 14, 15, 16
 
 
@@ -85,6 +88,18 @@ def main(page: ft.Page):
     ]
     selected_index = 0
     content = ft.Container(left=0, top=0, right=0, bottom=0)
+    frozen_note = ft.Container(
+        ft.Row([
+            ft.Icon(ft.Icons.INFO_OUTLINE, size=18, color=ui.MUTED),
+            ui.muted("Раздел работает как прежде, но больше не развивается. Записи остаются здесь, "
+                     "их можно передать в LIFEOS и 2027go.", 13, expand=True),
+            ui.quiet_button("Передать", lambda e: go_index(SETTINGS)),
+        ], vertical_alignment=ft.CrossAxisAlignment.CENTER),
+        padding=ft.Padding(14, 6, 14, 6),
+        bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
+        border=ft.Border(bottom=ft.BorderSide(1, ui.OUTLINE)),
+        visible=False,
+    )
     pattern = ui.GridPattern()
     pattern_layer = ft.Container(pattern, expand=True, left=0, top=0, right=0, bottom=0,
                                  ignore_interactions=True)
@@ -226,7 +241,10 @@ def main(page: ft.Page):
             calendar.show_date(calendar.info.value)
         elif index in (POMODORO, SLEEP, MOOD, ALARMS, ACHIEVEMENTS):
             pages[index].refresh()
+        elif index == SETTINGS:
+            settings.refresh_transfer()
         pattern_layer.visible = index == 0
+        frozen_note.visible = index in FROZEN
         widget = get_page(index)
         content.content = widget
         page.update()
@@ -313,7 +331,10 @@ def main(page: ft.Page):
     page.add(ft.SafeArea(
         ft.Column([
             mobile_header,
-            ft.Row([sidebar, ft.Stack([pattern_layer, content], expand=True)], expand=True, spacing=0),
+            ft.Row([
+                sidebar,
+                ft.Column([frozen_note, ft.Stack([pattern_layer, content], expand=True)], expand=True, spacing=0),
+            ], expand=True, spacing=0),
             bottom_nav,
         ], spacing=0, expand=True),
         expand=True,

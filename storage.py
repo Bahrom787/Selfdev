@@ -167,11 +167,13 @@ def _notify_saved():
 
 
 def export_bytes(data=None):
+    data = dict(load() if data is None else data)
+    data.pop("openai_key", None)  # a key left by an old version must not travel in a file; it stays in data.json
     payload = {
         "app": EXPORT_APP,
         "format": EXPORT_FORMAT,
         "exported_at": datetime.now().isoformat(timespec="seconds"),
-        "data": load() if data is None else data,
+        "data": data,
     }
     return json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
 

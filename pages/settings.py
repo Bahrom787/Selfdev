@@ -4,12 +4,21 @@ from datetime import datetime
 import flet as ft
 
 import storage
+import transfer
 import ui
 from ui import update_if_mounted
 
 
+TRANSFER_NAMES = {"tasks": "задачи", "goals": "цели", "habits": "привычки",
+                  "sleep": "сон", "diary": "дневник", "wellbeing": "оценки состояния"}
+
+
+def count_words(counts):
+    return ", ".join(f"{TRANSFER_NAMES[key]}: {n}" for key, n in counts.items())
+
+
 class SettingsPage(ft.Column):
-    """Backup export/restore and the reduced-motion switch."""
+    """Backup export/restore, transfer to LIFEOS and 2027go, and the reduced-motion switch."""
 
     def __init__(self, on_motion_change=None, on_restored=None):
         super().__init__(expand=True, scroll=ft.ScrollMode.AUTO, spacing=ui.GAP)
@@ -22,8 +31,14 @@ class SettingsPage(ft.Column):
             on_change=self._motion_changed,
         )
         self.problem = ft.Container(visible=False)
+        self.personal = {
+            key: ft.Checkbox(label=label, value=False, on_change=lambda e: self.refresh_transfer())
+            for key, label in (("sleep", "Сон"), ("diary", "Дневник и настроение"), ("wellbeing", "Оценки состояния"))
+        }
+        self.transfer_preview = ui.muted("", 13)
+        self.transfer_status = ft.Text(size=14, color=ui.PRIMARY, visible=False)
         self.controls = [
-            ui.heading("Настройки", "Резервная копия данных и оформление"),
+            ui.heading("Настройки", "Резервная копия, передача записей и оформление"),
             self.problem,
             ui.card(ft.Column(
                 [
@@ -45,6 +60,29 @@ class SettingsPage(ft.Column):
             )),
             ui.card(ft.Column(
                 [
+                    ft.Row([ft.Icon(ft.Icons.IOS_SHARE, color=ui.PRIMARY),
+                            ft.Text("Передать в LIFEOS и 2027go", size=17, weight=ft.FontWeight.W_700)]),
+                    ui.muted("Записи копируются в файл, здесь ничего не удаляется. "
+                             "Ключи, переписка и настройки в файл не попадают.", 13),
+                    ft.Text("Личное добавляется, только если отметить:", size=13, weight=ft.FontWeight.W_600),
+                    *self.personal.values(),
+                    self.transfer_preview,
+                    ft.Row(
+                        [
+                            ui.primary_button("Файл календаря", self.export_calendar, ft.Icons.CALENDAR_MONTH_OUTLINED),
+                            ui.secondary_button("Все записи", self.export_transfer, ft.Icons.DOWNLOAD),
+                        ],
+                        wrap=True, spacing=10, run_spacing=10,
+                    ),
+                    ui.muted("Календарь (.ics) с открытыми задачами и сроками целей LIFEOS и 2027go читают уже сейчас. "
+                             "2027go берёт только задачи со временем и при повторе добавит их ещё раз. "
+                             "«Все записи» (.json) пригодятся, когда обе программы научатся их читать.", 13),
+                    self.transfer_status,
+                ],
+                spacing=12,
+            )),
+            ui.card(ft.Column(
+                [
                     ft.Row([ft.Icon(ft.Icons.MOTION_PHOTOS_OFF_OUTLINED, color=ui.PRIMARY),
                             ft.Text("Движение", size=17, weight=ft.FontWeight.W_700)]),
                     ui.muted("Выключает появление карточек, бегущую строку и бегущую рамку таймера. "
@@ -56,6 +94,7 @@ class SettingsPage(ft.Column):
         ]
         self.status_box.content = self.status
         self.show_problem(storage.LAST_PROBLEM)
+        self.refresh_transfer()
 
     # -------------------------------------------------------------- status
     def _status(self, text, ok=True):
@@ -113,6 +152,47 @@ class SettingsPage(ft.Column):
         with open(path, "wb") as f:
             f.write(raw if raw is not None else storage.export_bytes())
         return path
+
+    # ------------------------------------------------------------ transfer
+    def transfer_file(self):
+        chosen = [key for key, box in self.personal.items() if box.value]
+        return transfer.build(storage.load(), chosen, now=datetime.now().astimezone())
+
+    def refresh_transfer(self):
+        file = self.transfer_file()
+        text = f"В файл войдут {count_words(file['counts'])}."
+        if file["left"]:
+            text += f" Без названия или с неверной датой, останутся только в SelfDev: {count_words(file['left'])}."
+        self.transfer_preview.value = text
+        update_if_mounted(self)
+
+    async def export_calendar(self, e=None):
+        await self._save_transfer("calendar", "ics", transfer.to_ics(self.transfer_file()).encode("utf-8"))
+
+    async def export_transfer(self, e=None):
+        await self._save_transfer("transfer", "json", transfer.to_json(self.transfer_file()).encode("utf-8"))
+
+    async def _save_transfer(self, kind, extension, raw):
+        name = f"selfdev-{kind}-{datetime.now():%Y-%m-%d}.{extension}"
+        try:
+            path = await ft.FilePicker().save_file(
+                dialog_title="Сохранить записи для LIFEOS и 2027go",
+                file_name=name,
+                file_type=ft.FilePickerFileType.CUSTOM,
+                allowed_extensions=[extension],
+                src_bytes=raw,
+            )
+            if not path and not self.page.web:
+                message = "Сохранение отменено"
+            else:
+                if path and not self.page.web and not self.page.platform.is_mobile():
+                    self.write_export(path, raw)
+                message = f"Файл сохранён: {os.path.basename(path) if path else name}. Записи в SelfDev не изменены."
+        except Exception as error:  # dialog not available, or the file cannot be written
+            message = f"Не удалось сохранить файл: {error}"
+        self.transfer_status.value = message
+        self.transfer_status.visible = True
+        update_if_mounted(self)
 
     # ------------------------------------------------------------- restore
     async def pick_restore(self, e=None):

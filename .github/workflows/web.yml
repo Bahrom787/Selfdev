@@ -27,7 +27,9 @@ jobs:
       - name: Check web scripts
         run: |
           node --check web/app.js
+          node --check web/transfer.js
           node --check web/sw.js
+          node tests/transfer.test.js
 
       - name: Install Flet
         run: pip install -r requirements.txt "flet[cli,web]==0.86.5"
