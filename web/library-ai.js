@@ -103,11 +103,11 @@ function assistantOff() {
 function assistantDialog({ materials, tasks, keep }) {
   let chosen = materials.find((m) => m.text.trim()), run = null, turns = [];
   const answers = h("div", { class: "stack ai-answers" }), status = h("p", { class: "muted small", role: "status", style: { margin: 0 } });
-  const ask = h("textarea", { class: "input", rows: 2, placeholder: "Свой вопрос по этому тексту", "aria-label": "Вопрос ассистенту", maxlength: 4000 });
+  const ask = h("textarea", { class: "input ai-ask", rows: 2, placeholder: "Свой вопрос по этому тексту", "aria-label": "Вопрос ассистенту", maxlength: 4000 });
   const size = () => { status.textContent = chosen ? `Модель получит: ${chosen.label.toLowerCase()}, ${Math.min(chosen.text.length, LC.ASSISTANT_LIMIT).toLocaleString("ru-RU")} знаков.` : "Здесь нет текста: похоже, это скан или картинка."; };
   const stopBtn = btn("Остановить", () => run?.abort(), { kind: "outline" }), sendBtn = btn("Спросить", () => send(ask.value.trim().slice(0, 60), ask.value), { icon: "right" });
-  const controls = h("div", { class: "row" }, tasks.map((t) => btn(LC.ASSISTANT_TASKS[t][0], () => send(...LC.ASSISTANT_TASKS[t]), { kind: "outline" })));
-  const busy = (on) => { for (const b of [...controls.children, sendBtn]) b.disabled = on || !chosen; stopBtn.hidden = !on; };
+  const controls = h("div", { class: "row" }, tasks.map((t) => h("button", { type: "button", class: "pill-btn", onclick: () => send(...LC.ASSISTANT_TASKS[t]) }, LC.ASSISTANT_TASKS[t][0])));
+  const busy = (on) => { for (const b of [...controls.children, sendBtn]) b.disabled = on || !chosen; stopBtn.style.display = on ? "" : "none"; };
   async function send(label, question) {
     if (run || !chosen || !question.trim()) return;
     const mine = run = new AbortController(), body = h("div", { class: "ai-text" }), notes = h("p", { class: "muted small", style: { margin: 0 } }), foot = h("div", { class: "row" });
