@@ -140,7 +140,7 @@ const OLD = {
       await page.locator(".book", { hasText: "Дорога домой" }).first().click();
       await button("Продолжить", dialog).click();
       await page.locator("mark.hl-blue", { hasText: "Абзац 10." }).waitFor();
-      assert.match(await page.locator(".r-pos").innerText(), /Глава 1 из 2/);
+      await page.locator(".r-pos", { hasText: "Глава 1 из 2" }).waitFor(); // filled a moment after the text
       assert.equal(await page.evaluate(() => window.HACKED), undefined, "scripts of a book never run");
       await shot("reader", false);
       const kept = await stored();
