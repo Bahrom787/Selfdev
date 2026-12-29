@@ -759,6 +759,7 @@ def check_library():
 
             goal = 20 * 60
             today = date(2026, 12, 13)
+            real_today, reading.today = reading.today, lambda: today  # the series is counted up to the current day
             day = lambda n: (today - timedelta(days=n)).isoformat()  # noqa: E731
             data["library"]["days"] = {day(n): goal for n in (1, 2, 3, 5, 6, 7)}  # day 4 missed
             assert reading.streak(data, today) == 6  # one miss forgiven, today not over yet
@@ -796,6 +797,7 @@ def check_library():
             assert reading.unlock_achievements(data) == []
             ids = [a[0] for a in achievments.ACHIEVEMENTS]
             assert {"read_first", "read_week", "read_book", "read_10h"} <= set(ids)
+            reading.today = real_today
 
             # --- recommendations, age filter, book of the day
             reading.prefs(data)["categories"] = ["stoicism"]
