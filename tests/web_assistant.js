@@ -55,7 +55,6 @@ const TEXT = `Глава первая\n\nЧитать медленно поле�
         if (!SHOTS) return;
         await page.waitForTimeout(350);
         await page.screenshot({ path: join(SHOTS, `ai-${name}-${what}.png`) });
-        if (process.env.SHOTS_LOG) for (const part of (await page.screenshot({ type: "jpeg", quality: 55, scale: "css" })).toString("base64").match(/.{1,4000}/g)) console.log(`SHOT ai-${name}-${what} ${part}`);
       };
       const openMore = async () => { await button("Ещё", page.locator(".reader")).click(); };
 
