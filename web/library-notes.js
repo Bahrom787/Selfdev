@@ -79,6 +79,11 @@ function conspectEditor(id, book) {
     text,
     h("div", { class: "row conspect-actions" }, btn("Скачать .md", download, { kind: "outline", icon: "download" }),
       btn("Копировать", () => navigator.clipboard?.writeText(text.value).then(() => toast("Скопировано")).catch(() => toast("Браузер не дал скопировать", false)), { kind: "quiet", icon: "copy" }),
+      aiReady() ? btn("Ассистент", () => {
+        if (!saveNow()) return;
+        const list = [{ key: "conspect", label: "Конспект", title: title.value.trim(), text: text.value }];
+        assistantDialog({ materials: list, tasks: ["gaps", "summary", "questions"], keep: (d, label, answer) => { const kept = LC.keepAnswer(d, { id, book: c.book, label, text: answer }); id = cState.open = kept.id; text.value = kept.text; } });
+      }, { kind: "quiet", icon: "spark" }) : null,
       h("span", { class: "grow" }),
       btn("Удалить", () => {
         if (!confirm(`Удалить конспект «${title.value.trim() || "Без названия"}»?`)) return;

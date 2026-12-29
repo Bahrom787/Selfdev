@@ -7,7 +7,8 @@ import re
 import flet as ft
 
 import ui
-from library import files, formats, reading
+from library import assistant, files, formats, reading
+from pages.library_assistant import open_assistant
 from pages.library_ui import close_dialog, page_of, run_bg, show_dialog, toast
 from storage import load, save
 
@@ -109,8 +110,10 @@ class LibraryNotes:
                 rows.append(ui.secondary_button(
                     f"Добавить новые выделения и заметки: {fresh}",
                     lambda e: self.collect_conspect(item["id"], conspect["id"]), ft.Icons.ADD))
+        helper = [ui.quiet_button("Ассистент", lambda e: self.ask_assistant(), ft.Icons.AUTO_AWESOME)] if (
+            assistant.ready(data)) else []
         rows += [self.conspect_text,
-                 ft.Row([ui.secondary_button("Сохранить в файл .md", self.export_conspect, ft.Icons.DOWNLOAD),
+                 ft.Row([*helper, ui.secondary_button("Сохранить в файл .md", self.export_conspect, ft.Icons.DOWNLOAD),
                          ui.quiet_button("Удалить", lambda e: self.ask_delete_conspect(), ft.Icons.DELETE_OUTLINE,
                                          danger=True)], wrap=True)]
         return ft.Column(rows, spacing=12, scroll=ft.ScrollMode.AUTO, expand=True)
@@ -156,6 +159,18 @@ class LibraryNotes:
         self.conspect_status.value = status
         ui.update_if_mounted(self.conspect_status)
         return kept
+
+    def ask_assistant(self):
+        kept = self.save_conspect()
+        if kept is None:
+            return None
+
+        def keep(data, label, text):
+            self.conspect_text.value = assistant.keep_answer(data, kept["id"], kept.get("book") or "", label, text)["text"]
+            ui.update_if_mounted(self.conspect_text)
+
+        return open_assistant(self, [{"label": "Конспект", "title": kept["title"], "text": kept["text"]}],
+                              ("gaps", "summary", "questions"), keep)
 
     def close_conspect(self):
         self.leave_conspect()

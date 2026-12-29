@@ -392,6 +392,7 @@ function setupSelection() {
     selBtn("note", "Заметка", () => { const s = selectionInfo(); if (s) noteDialog(s); }),
     selBtn("info", "Словарь", () => { const s = selectionInfo(); if (s) lookupDialog(s.text, "dict"); }),
     selBtn("quote", "Перевод", () => { const s = selectionInfo(); if (s) lookupDialog(s.text, "translate"); }),
+    aiReady() && selBtn("spark", "Спросить ассистента", () => { const s = selectionInfo(); if (s) readerAssistant(s.text); }),
     selBtn("sound", "Озвучить", () => { const s = selectionInfo(); if (s) speakText(s.text); }),
     selBtn("copy", "Копировать", () => { navigator.clipboard?.writeText(String(getSelection())).then(() => toast("Скопировано")).catch(() => {}); }));
   RD.el.append(bar);
@@ -559,6 +560,7 @@ function moreDialog() {
     h("button", { type: "button", class: "item compact toc-link", onclick: () => { closeDialog(); ttsStart(); } }, icon("sound"), "Читать вслух"),
     h("button", { type: "button", class: "item compact toc-link", onclick: () => { closeDialog(); noteDialog(null); } }, icon("note"), "Заметка к этому месту"),
     h("button", { type: "button", class: "item compact toc-link", onclick: () => readerConspectDialog() }, icon("diary"), "Конспект книги"),
+    aiReady() && h("button", { type: "button", class: "item compact toc-link", onclick: () => readerAssistant() }, icon("spark"), "Спросить ассистента"),
     fsOk && h("button", { type: "button", class: "item compact toc-link", onclick: () => { closeDialog(); (document.fullscreenElement ? document.exitFullscreen() : RD.el.requestFullscreen()).catch(() => toast("Полноэкранный режим недоступен", false)); } }, icon("expand"), document.fullscreenElement ? "Выйти из полноэкранного режима" : "Во весь экран"),
     h("button", { type: "button", class: "item compact toc-link", onclick: () => { RD.el.classList.add("chrome-off"); closeDialog(); } }, icon("motion"), "Скрыть панели (вернуть: коснись центра страницы)"),
     !it.local && !it.downloaded && h("button", { type: "button", class: "item compact toc-link", onclick: () => { closeDialog(); downloadForOffline(it); } }, icon("download"), "Скачать для чтения без интернета"),

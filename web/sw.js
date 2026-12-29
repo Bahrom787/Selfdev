@@ -3,13 +3,14 @@ const PREFIX = `selfdev-pwa:${self.registration.scope}:`;
 const VERSION = PREFIX + "local-v2";
 const FILES = [
   "./", "index.html", "style.css", "app.js", "transfer.js", "quotes.json", "manifest.webmanifest",
-  "library-core.js", "library-formats.js", "library.js", "library-reader.js", "library-notes.js", "vendor/fflate.min.js",
+  "library-core.js", "library-formats.js", "library.js", "library-reader.js", "library-notes.js", "library-ai.js", "vendor/fflate.min.js",
   "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png",
   "icons/apple-touch-icon.png", "icons/favicon-32.png",
 ];
 const ASSETS = new Set(FILES.map((file) => new URL(file, self.registration.scope).href));
-// The PDF reader (1.8 MB) is cached the first time a PDF is opened, not on install.
-const LAZY = new Set(["vendor/pdfjs/pdf.min.mjs", "vendor/pdfjs/pdf.worker.min.mjs"].map((file) => new URL(file, self.registration.scope).href));
+// The PDF reader (1.8 MB) and the assistant are cached the first time they are used, not on install.
+const LAZY = new Set(["vendor/pdfjs/pdf.min.mjs", "vendor/pdfjs/pdf.worker.min.mjs",
+  ...["context", "contract", "errors", "fetch-transport", "gateway", "index", "limits", "network", "privacy", "protocol", "registry", "routing", "thinking", "types"].map((name) => `vendor/ai-core/${name}.js`)].map((file) => new URL(file, self.registration.scope).href));
 const APP_URL = new URL("./", self.registration.scope).href;
 
 self.addEventListener("install", (e) => {

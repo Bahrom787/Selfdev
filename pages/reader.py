@@ -8,8 +8,9 @@ import time
 import flet as ft
 
 import ui
-from library import formats, lookup, reading, tts
+from library import assistant, formats, lookup, reading, tts
 from library.net import FetchError
+from pages.library_assistant import open_assistant
 from pages.library_ui import close_dialog, open_with_system, page_of, run_bg, show_dialog, toast
 from storage import load, save
 
@@ -707,6 +708,8 @@ class ReaderView(ft.Container):
             ui.quiet_button("Заметка", show_note, ft.Icons.STICKY_NOTE_2_OUTLINED),
             ui.quiet_button("Словарь", lambda e: self.open_lookup(text, "define"), ft.Icons.MENU_BOOK_OUTLINED),
             ui.quiet_button("Перевести", lambda e: self.open_lookup(text, "translate"), ft.Icons.TRANSLATE),
+            *([ui.quiet_button("Ассистент", lambda e: self.open_assistant(text), ft.Icons.AUTO_AWESOME)]
+              if assistant.ready(load()) else []),
             ui.quiet_button("Озвучить", lambda e: self.speak_from(chapter, block), ft.Icons.VOLUME_UP_OUTLINED),
             ui.quiet_button("Копировать", copy, ft.Icons.COPY),
             ui.quiet_button("Закладка", lambda e: (self._with_item(lambda d: reading.add_bookmark(
@@ -772,6 +775,16 @@ class ReaderView(ft.Container):
                             ft.Column([chips], scroll=ft.ScrollMode.AUTO, height=110), field, buttons,
                             ft.Column([result], scroll=ft.ScrollMode.AUTO, expand=True)])
 
+    def open_assistant(self, paragraph=""):
+        chapter = self.doc["chapters"][self.chapter]
+        name = chapter.get("title") or f"часть {self.chapter + 1}"
+        materials = [{"label": "Этот абзац", "title": self.title, "text": paragraph, "outside": True},
+                     {"label": "Эта глава", "title": f"{self.title}, {name}", "outside": True,
+                      "text": "\n".join(b.get("text") or "" for b in chapter["blocks"] if b["t"] != "img")}]
+        self._hide_sheet()
+        return open_assistant(self, materials, ("explain", "summary", "ideas", "questions"),
+                              lambda data, label, text: assistant.keep_answer(data, "", self.book_id, label, text))
+
     def speak_from(self, chapter, block):
         blocks = self.doc["chapters"][chapter]["blocks"][block:]
         text, size = [], 0
@@ -805,6 +818,9 @@ class ReaderView(ft.Container):
             ft.PopupMenuItem(content="Отметить прочитанной", icon=ft.Icons.CHECK_CIRCLE_OUTLINE,
                              on_click=lambda e: self.mark_finished()),
         ]
+        if assistant.ready(load()):
+            items.insert(2, ft.PopupMenuItem(content="Спросить ассистента", icon=ft.Icons.AUTO_AWESOME,
+                                             on_click=lambda e: self.open_assistant()))
         if self.doc.get("kind") == "pdf" and self.path:
             items.append(ft.PopupMenuItem(content="Открыть в системном просмотрщике", icon=ft.Icons.OPEN_IN_NEW,
                                           on_click=lambda e: open_with_system(self.path)))
