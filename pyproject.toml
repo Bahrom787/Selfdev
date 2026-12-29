@@ -9,6 +9,7 @@ exclude = [
     "data.json", "data.json.tmp", "data.example.json",
     "data.backup.json", "data.backup.json.tmp", "data.corrupt-*.json",
     "smoke_test.py", "README.md", "assets/install",
+    "library_files", "library_cache", "library/__pycache__",
 ]
 
 [tool.flet.flutter.pubspec.dependency_overrides]

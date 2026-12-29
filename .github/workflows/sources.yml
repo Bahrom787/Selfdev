@@ -1,0 +1,25 @@
+name: Book sources check
+
+# Shows what the catalog sources answer the published site (status, speed, CORS).
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - web/library-core.js
+      - scripts/check_sources.js
+      - .github/workflows/sources.yml
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Ask each source
+        run: node scripts/check_sources.js

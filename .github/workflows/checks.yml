@@ -25,6 +25,9 @@ jobs:
           node --check web/app.js
           node --check web/transfer.js
           node --check web/sw.js
+          for f in web/library*.js; do node --check "$f"; done
+      - name: Library rules
+        run: node tests/library_core.test.js
       - name: Transfer files, web and desktop alike
         run: node tests/transfer.test.js
       - name: Install Flet
