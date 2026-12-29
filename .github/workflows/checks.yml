@@ -48,7 +48,7 @@ jobs:
         with:
           node-version: lts/*
       - run: npm install --no-save --no-package-lock playwright-core@1.66.1
-      - run: SHOTS=shots node tests/${{ matrix.test }}.js
+      - run: SHOTS=shots SHOTS_LOG=1 node tests/${{ matrix.test }}.js
       - name: Keep the screens
         if: always()
         uses: actions/upload-artifact@v4
