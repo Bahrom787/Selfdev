@@ -155,11 +155,12 @@ def library_defaults(lib):
             sources.append("wikibooks")
         lib["version"] = LIBRARY_VERSION
     _fill(lib, LIBRARY_DEFAULT)
-    lib["conspects"] = [c for c in lib["conspects"] if isinstance(c, dict) and isinstance(c.get("id"), str)
-                        and isinstance(c.get("text"), str)]
+    # In place: a caller may hold the list from an earlier call and add to it.
+    lib["conspects"][:] = [c for c in lib["conspects"] if isinstance(c, dict) and isinstance(c.get("id"), str)
+                           and isinstance(c.get("text"), str)]
     if not isinstance(lib.get("book_of_day"), (dict, type(None))):
         lib["book_of_day"] = None
-    lib["collections"] = [c for c in lib["collections"] if isinstance(c, dict) and isinstance(c.get("id"), str)]
+    lib["collections"][:] = [c for c in lib["collections"] if isinstance(c, dict) and isinstance(c.get("id"), str)]
     return lib
 
 

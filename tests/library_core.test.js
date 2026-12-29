@@ -76,6 +76,18 @@ old.library.prefs.sources = ["google"];
 LC.lib(old);
 assert.deepStrictEqual(old.library.prefs.sources, ["google"]);
 
+// A conspect saved without a title takes the book's and is really kept (each look at the library used to renew the lists).
+{
+  const d = {};
+  LC.addToLibrary(d, merged[0], "reading");
+  const made = LC.saveConspect(d, { book: merged[0].id, text: "Моя мысль" });
+  assert.ok(made.title === merged[0].title && LC.lib(d).conspects.length === 1 && LC.conspectsOf(d)[0].id === made.id);
+  const list = LC.lib(d).conspects; LC.lib(d);
+  assert.strictEqual(LC.lib(d).conspects, list);
+  d.library.conspects.push(null, { id: 1 });
+  assert.strictEqual(LC.lib(d).conspects.length, 1, "damaged records are left out");
+}
+
 // Reading time, goal, streak and the habit link.
 LC.addToLibrary(data, merged[0], "reading");
 assert.strictEqual(LC.recordSession(data, merged[0].id, "2026-12-01T10:00:00", 5), false, "very short sessions are not counted");
