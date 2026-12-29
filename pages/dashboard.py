@@ -3,6 +3,7 @@ from datetime import datetime
 import flet as ft
 
 import ui
+from library import reading
 from pages.schedule import TaskForm, task_row
 from storage import format_hours, load, save, today_key
 from ui import update_if_mounted
@@ -43,13 +44,15 @@ class DashboardPage(ft.Column):
         self.tasks_card = self._tasks_card(data, today, flash)
         self.focus_card = self._focus_card(data, today)
         tiles = self._tiles(data, today)
-        self.cards = [self.tasks_card, self.focus_card, *tiles]
+        library_card = self._library_card(data)
+        self.cards = [self.tasks_card, self.focus_card, *tiles, library_card]
         if self._animate_in:
             ui.prepare_reveal(self.cards)
 
         self.controls = [
             hero,
             ft.ResponsiveRow([self.tasks_card, self.focus_card], spacing=ui.GAP, run_spacing=ui.GAP),
+            ft.ResponsiveRow([library_card], spacing=ui.GAP, run_spacing=ui.GAP),
             ft.ResponsiveRow(tiles, spacing=ui.GAP, run_spacing=ui.GAP),
             ft.Container(height=8),
         ]
@@ -138,6 +141,22 @@ class DashboardPage(ft.Column):
             col={"xs": 12, "md": 5, "xl": 4},
             tint=ui.ACCENT, glass=True,
         )
+
+    def _library_card(self, data):
+        """The book being read, or a way to find one."""
+        book = next(iter(reading.shelf_items(data, "continue")), None)
+        goal = f"Сегодня {reading.seconds_on(data, reading.today()) // 60} из {reading.goal_seconds(data) // 60} мин чтения"
+        rows = [ft.Row([ft.Icon(ft.Icons.MENU_BOOK_OUTLINED, color=ui.PRIMARY),
+                        ft.Text("Библиотека", size=17, weight=ft.FontWeight.W_700, expand=True), ui.muted(goal, 12)],
+                       spacing=8)]
+        if book:
+            rows += [ft.Text(book["title"], size=16, weight=ft.FontWeight.W_600),
+                     ft.ProgressBar(value=min(1, book.get("progress") or 0), bar_height=6, border_radius=6,
+                                    color=ui.PRIMARY, bgcolor=ft.Colors.with_opacity(0.12, ui.PRIMARY))]
+        else:
+            rows.append(ui.muted("Свободные книги, свои файлы, заметки и конспекты.", 13))
+        return ui.card(ft.Column(rows, spacing=8), col=12, padding=16, interactive=True,
+                       on_click=lambda e: self.go(9), tooltip="Открыть «Библиотека»")
 
     def _tiles(self, data, today):
         water = next((w.get("glasses", 0) for w in data["water"] if w["date"] == today), 0)

@@ -229,17 +229,21 @@ def check_navigation():
         assert sidebar.visible != navigation.visible
         navigation.selected_index = 1
         asyncio.run(navigation.on_change(SimpleNamespace(control=navigation)))
+        assert isinstance(content.content, app.LibraryPage)
+        navigation.selected_index = 2
+        asyncio.run(navigation.on_change(SimpleNamespace(control=navigation)))
         assert isinstance(content.content, app.SchedulePage)
         navigation.selected_index = 4
         asyncio.run(navigation.on_change(SimpleNamespace(control=navigation)))
-        assert page.drawer_open and navigation.selected_index == 1
+        assert page.drawer_open and navigation.selected_index == 2
         for index in range(19):
             page.drawer.selected_index = index
             asyncio.run(page.drawer.on_change(SimpleNamespace(control=page.drawer)))
             assert not page.drawer_open
             assert header.content.controls[1].value == page.drawer.controls[index].label
             assert pattern.visible == (index == 0)
-            assert frozen_note.visible == (index in (2, 3, 4, 5, 7, 8, 11))
+            assert frozen_note.visible == (header.content.controls[1].value in (
+                "Задачи", "Календарь", "Цели", "Привычки", "Сон", "Дневник", "Настроение"))
         if platform == ft.PagePlatform.WINDOWS:
             page.width = 600
             page.on_resize(None)
@@ -959,6 +963,26 @@ def check_library():
             assert session["book"] == "gutenberg:2680" and session["seconds"] == 95
             assert SAMPLE["library"]["items"]["gutenberg:2680"]["seconds"] == 95
             assert any(a["id"] == "read_first" for a in SAMPLE["achievements"])
+
+            # Conspects: collected from the marks, edited, saved on leaving, kept without the book.
+            page.pick_tab("conspects")
+            conspect = page.collect_conspect("gutenberg:2680")
+            assert "> " in conspect["text"] and "Важная мысль" in page.conspect_text.value
+            page.conspect_text.value = "Мой вывод: янтарная башня"
+            page.pick_tab("search")
+            assert SAMPLE["library"]["conspects"][0]["text"] == "Мой вывод: янтарная башня" and page.conspect_id is None
+            page.find("янтарная")
+            assert len(page.find_results.controls) == 2  # the heading and the conspect
+            page.find("мудреца")  # the text of the downloaded book
+            assert any(str(getattr(c, "value", "")).startswith("В тексте книг: ") for c in page.find_results.controls)
+            page.find("ничегонет")
+            assert len(page.find_results.controls) == 1
+            page.open_conspect("")
+            page.conspect_title.value = "Новый"
+            page._conspect_typed()
+            assert "Новый" in [c["title"] for c in SAMPLE["library"]["conspects"]]
+            page.delete_conspect()
+            assert len(SAMPLE["library"]["conspects"]) == 1 and page.conspect_id is None
 
             page.upload_bytes(make_epub(), "my-book.epub", open_after=False)
             local = [i for i in SAMPLE["library"]["items"].values() if i.get("local")]

@@ -411,7 +411,7 @@ dialog h2 { font-size: 20px; }
 .book-author { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .book-tags { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .book-tags .chip { max-width: 100%; }
-.book .book-tags .chip { padding: 3px 8px; font-size: 11px; line-height: 1.25; }
+.book .book-tags .chip { padding: 3px 8px; font-size: 11px; line-height: 1.25; white-space: normal; }
 .book.small { width: 118px; flex: none; }
 .book.small .book-title { font-size: 13px; }
 .tag { font-size: 12px; padding: 3px 8px; border-radius: 8px; background: var(--surface-2); color: var(--muted); }

@@ -27,7 +27,8 @@ from storage import load, save
 LIGHT_THEME = ui.theme(ui.LIGHT_SCHEME)
 DARK_THEME = ui.theme(ui.DARK_SCHEME)
 
-# (title, icon) in menu order. The bottom bar on phones shows Home, Tasks, Habits, Diary.
+# (title, icon). The number of a section is its place in this list; MENU is the order on screen.
+# The bottom bar on phones shows Home, Library, Tasks, Diary.
 SECTIONS = [
     ("Главная", ft.Icons.SPACE_DASHBOARD_OUTLINED),
     ("Pomodoro", ft.Icons.TIMER_OUTLINED),
@@ -38,7 +39,7 @@ SECTIONS = [
     ("Вода", ft.Icons.WATER_DROP_OUTLINED),
     ("Сон", ft.Icons.BEDTIME_OUTLINED),
     ("Дневник", ft.Icons.EDIT_NOTE),
-    ("Книги", ft.Icons.MENU_BOOK_OUTLINED),
+    ("Библиотека", ft.Icons.MENU_BOOK_OUTLINED),
     ("Баланс", ft.Icons.DONUT_LARGE),
     ("Настроение", ft.Icons.MOOD),
     ("Дыхание", ft.Icons.AIR),
@@ -49,12 +50,13 @@ SECTIONS = [
     ("Настройки", ft.Icons.SETTINGS_OUTLINED),
     ("Установить", ft.Icons.DOWNLOAD_OUTLINED),
 ]
-QUICK_SECTIONS = (0, 2, 5, 8)
+LIBRARY = 9
+MENU = (0, LIBRARY, *(i for i in range(1, len(SECTIONS)) if i != LIBRARY))
+QUICK_SECTIONS = (0, LIBRARY, 2, 8)
 # These trackers repeat what LIFEOS and 2027go do. They keep working and keep every record, but get no new features:
 # tasks, calendar, goals, habits, sleep, diary, mood.
 FROZEN = frozenset((2, 3, 4, 5, 7, 8, 11))
 POMODORO, CALENDAR, SLEEP, MOOD, QUOTES, ALARMS, ACHIEVEMENTS, SETTINGS = 1, 3, 7, 11, 14, 15, 16, 17
-LIBRARY = 9
 
 
 def main(page: ft.Page):
@@ -176,7 +178,7 @@ def main(page: ft.Page):
                 ft.Row([ui.muted("Тема", 13, expand=True), toggles[0]],
                        vertical_alignment=ft.CrossAxisAlignment.CENTER),
                 ft.Divider(height=8, color=ui.OUTLINE),
-                ft.Column([nav_button(i) for i in range(len(SECTIONS))], spacing=2,
+                ft.Column([nav_button(i) for i in MENU], spacing=2,
                           scroll=ft.ScrollMode.AUTO, expand=True),
             ],
             expand=True,
@@ -189,7 +191,7 @@ def main(page: ft.Page):
         await page.show_drawer()
 
     async def choose_section(e):
-        index = e.control.selected_index
+        index = MENU[e.control.selected_index]
         await page.close_drawer()
         go_index(index)
 
@@ -206,7 +208,7 @@ def main(page: ft.Page):
 
     drawer = ft.NavigationDrawer(
         controls=[
-            ft.NavigationDrawerDestination(label=title, icon=icon) for title, icon in SECTIONS
+            ft.NavigationDrawerDestination(label=SECTIONS[i][0], icon=SECTIONS[i][1]) for i in MENU
         ],
         on_change=choose_section,
         indicator_color=ft.Colors.with_opacity(0.16, ui.PRIMARY),
@@ -245,13 +247,13 @@ def main(page: ft.Page):
         if previous is not None and hasattr(previous, "on_leave") and index != selected_index:
             previous.on_leave()
         selected_index = index
-        for i, button in enumerate(nav_buttons):
+        for i, button in zip(MENU, nav_buttons):
             active = i == selected_index
             icon_control, label = button.data
             button.bgcolor = ft.Colors.with_opacity(0.14, ui.PRIMARY) if active else None
             icon_control.color = ui.PRIMARY if active else ui.MUTED
             label.color = ui.PRIMARY if active else ui.MUTED
-        drawer.selected_index = selected_index
+        drawer.selected_index = MENU.index(selected_index)
         mobile_title.value = nav_items[selected_index]
         bottom_nav.selected_index = (
             QUICK_SECTIONS.index(index) if index in QUICK_SECTIONS else len(QUICK_SECTIONS)
