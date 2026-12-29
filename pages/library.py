@@ -29,6 +29,7 @@ from pages.library_ui import (
     authors_text, book_card, book_row, close_dialog, cover, launch, open_with_system, page_of,
     pill, rights_badge, run_bg, shelf_strip, show_dialog, skeleton_card, toast,
 )
+from pages.library_assistant import AssistantSettings
 from pages.library_notes import LibraryNotes
 from pages.reader import ReaderView
 from storage import load, save
@@ -1223,7 +1224,9 @@ class LibraryPage(LibraryNotes, ft.Column):
                     for key, label in AGES.items()], wrap=True, spacing=8),
             ui.muted("В детском режиме остаются только детские книги, в подростковом — без 18+ и ужасов.", 12),
         ], spacing=10))
-        return ft.Column([goal_card, kpi_row, calendar_card, history_card, settings_card, interests_card],
+        self.assistant_settings = AssistantSettings()
+        return ft.Column([goal_card, kpi_row, calendar_card, history_card, ui.card(self.assistant_settings),
+                          settings_card, interests_card],
                          spacing=ui.GAP, scroll=ft.ScrollMode.AUTO, expand=True)
 
     # ------------------------------------------------------------- reminder

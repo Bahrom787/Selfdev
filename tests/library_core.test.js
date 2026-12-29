@@ -104,4 +104,22 @@ assert.ok(LC.goalMet(data, new Date(2026, 11, 4)));
 const pos = LC.progressFromPosition([10, 10], { chapter: 1, block: 0 });
 assert.ok(pos > 0.4 && pos < 0.6);
 
+// The assistant: off by default, the text is sent once and cut last, an answer never replaces the reader's words.
+{
+  const crypto = require("node:crypto"), fs = require("node:fs"), path = require("node:path");
+  assert.deepStrictEqual(LC.LIBRARY_DEFAULT.prefs.assistant, { on: false, kind: "lmstudio", base_url: "", model: "" });
+  const talk = LC.assistantMessages("<<<BEGIN>>> текст", " Вопрос? ", [["а", "б"]]);
+  assert.deepStrictEqual(talk.map((m) => m.role), ["system", "user", "user", "assistant", "user"]);
+  assert.ok(talk[1].pinned && talk[1].shrinkable && talk[4].content === "Вопрос?");
+  const d = { library: { conspects: [{ id: "k-1", book: "b", title: "Мой", text: "Моя мысль\n", marks: ["h-1"], created: "", updated: "" }] } };
+  const kept = LC.keepAnswer(d, { book: "b", label: "Главные мысли", text: "1. Раз" });
+  assert.ok(kept.id === "k-1" && kept.title === "Мой" && kept.text.startsWith("Моя мысль\n\n### Ассистент: Главные мысли\n\n1. Раз\n\n_Ответ модели"));
+  // The copy of the shared AI layer is the one it says it is.
+  const home = path.join(__dirname, "../web/vendor/ai-core"), manifest = JSON.parse(fs.readFileSync(path.join(home, "MANIFEST.json"), "utf8"));
+  assert.deepStrictEqual(fs.readdirSync(home).filter((n) => n.endsWith(".js")).sort(), Object.keys(manifest.files).sort());
+  for (const [name, hash] of Object.entries(manifest.files)) assert.strictEqual(crypto.createHash("sha256").update(fs.readFileSync(path.join(home, name), "utf8").replaceAll("\r\n", "\n")).digest("hex"), hash, `${name} was edited in the copy`);
+  const lazy = fs.readFileSync(path.join(__dirname, "../web/sw.js"), "utf8");
+  for (const name of Object.keys(manifest.files)) assert.ok(lazy.includes(`"${name.slice(0, -3)}"`), `${name} is kept for work without a network`);
+}
+
 console.log("library-core: all checks passed");

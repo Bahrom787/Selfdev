@@ -754,6 +754,7 @@ function libStats() {
       h("p", { class: "muted small", style: { margin: 0 } }, "Один пропущенный день в неделю не обнуляет серию. Накопленное время и прочитанные книги не сгорают никогда.")),
     books.length ? card("", h("b", null, "Прогресс по книгам"), h("div", { class: "list tight" }, books.slice(0, 20).map((it) => h("div", { class: "item compact" },
       h("div", { class: "grow stack tight" }, h("span", { class: "title" }, it.title), progress(it.progress || 0)), h("span", { class: "muted small" }, `${Math.round((it.progress || 0) * 100)}% · ${LC.formatDuration(it.seconds || 0)}`))))) : null,
+    assistantCard(),
     card("", h("b", null, "Настройки чтения"),
       h("form", { class: "row", onsubmit: (e) => { e.preventDefault(); const n = Number(goal.value); if (!Number.isInteger(n) || n < 1 || n > 600) return fGoal.setError("От 1 до 600 минут"); update((dd) => { LC.lib(dd).goal_minutes = n; }); toast("Цель сохранена"); rerender(); } },
         h("div", { style: { width: "220px" } }, fGoal), btn("Сохранить", null, { type: "submit", kind: "outline" })),

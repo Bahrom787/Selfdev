@@ -1,0 +1,20 @@
+{
+  "note": "ai-core from Bahrom787/ai-code-editor without its types. Do not edit here: run scripts/sync_ai_core.mjs.",
+  "version": "1.1.0",
+  "files": {
+    "context.js": "628722cda8cccf8d7051fe1541df53825bd6ff55f43f9540358b5644cff5824f",
+    "contract.js": "0c7939189d7c423fb675b8c59016ce1b5ce51659b309c7a419b7530dfa44ba85",
+    "errors.js": "5cbc3d3d1932d73993801dceb8a3d3a7faceb4b2e4ec13d67f29ff7dec236362",
+    "fetch-transport.js": "68db872e01f1f67f51c4e446d47f1351b52587ccd06b102ec0f169f57c628ac9",
+    "gateway.js": "60a447143756354b89c20015107dcc82ac20c94c4ae7c80ede40da1fdd235d69",
+    "index.js": "2524e2465e762b2c36e0cc5539958e6f98dd252e17be4a7bf9d6671f07e3dbe8",
+    "limits.js": "bfc23dd5aab6be963890ff6ac2946ea517f69813b587f777c10d21123115bbd4",
+    "network.js": "b33bc485e13e6a972124239ccd89ad546717c30be955251d1f604108f9507bcc",
+    "privacy.js": "1e8b5744bb3b6312e83541ee2b2563dc999187fb0b69396b5f04f1dd7b11f6e3",
+    "protocol.js": "8dab0dd020db2f183a7b1c8852809ebd5009d76759f240996be0f0f35cab8a03",
+    "registry.js": "7460c6cf9de7dd6f9cf84fe07c7307c751d462896bcd369278f955ff43837ed2",
+    "routing.js": "6e3e47cc2b5ee3829adfa77ab81444cd4c2d244a1fb67f7fd74108d4efb1de61",
+    "thinking.js": "22f3f1ec07dab3653f66b275c241dd95d96b5f3395c1cf21aafe2bf043edfa6a",
+    "types.js": "718bde2041a374d48c579dc82b11263846285e85aa22ff3808b4ba7b1832a907"
+  }
+}

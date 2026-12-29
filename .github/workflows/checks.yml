@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [web_transfer, web_library]
+        test: [web_transfer, web_library, web_assistant]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

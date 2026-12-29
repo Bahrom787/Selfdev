@@ -532,13 +532,74 @@ def make_epub(extra_entries=0):
     return buf.getvalue()
 
 
+def check_assistant(page, library_assistant):
+    """The assistant is off until it is chosen; answers come in parts and go to the conspect; errors are words."""
+    from library import assistant
+    from library.ai_core import AiError
+
+    page.pick_tab("stats")
+    panel = page.assistant_settings
+    assert len(panel.controls) == 3 and not assistant.ready(SAMPLE)
+    panel.change(on=True)
+    assert len(panel.controls) > 3
+    panel.address.value = "https://api.example.com/v1"
+    asyncio.run(panel.find())
+    assert "в интернете" in panel.status.value
+    panel.address.value = ""
+    real = assistant.find_models, assistant.ask
+    sent = []
+
+    async def models(now):
+        return [SimpleNamespace(id="m", name="Модель", loaded=False, window=8192, quantization=None)]
+
+    async def ask(now, material, question, turns=()):
+        sent.append((material["text"], question, list(turns)))
+        if question == "сломайся":
+            raise AiError("unreachable")
+        yield "thinking", ""
+        for part in ("Ответ ", "модели"):
+            yield "text", part
+
+    assistant.find_models, assistant.ask = models, ask
+    try:
+        asyncio.run(panel.find())
+        assert len(panel.models.controls) == 1
+        panel.models.controls[0].on_click(None)
+        assert assistant.ready(SAMPLE) and SAMPLE["library"]["prefs"]["assistant"]["model"] == "m"
+        page.pick_tab("conspects")
+        conspect = SAMPLE["library"]["conspects"][0]
+        page.open_conspect(conspect["id"])
+        talk = page.ask_assistant()
+        assert not sent  # nothing goes before a press
+        talk.start("Чего не хватает", "Вопрос")
+        assert sent == [(conspect["text"], "Вопрос", [])] and talk.turns == [("Вопрос", "Ответ модели")]
+        talk.keep_text(None, "Чего не хватает", "Ответ модели")
+        assert "### Ассистент: Чего не хватает" in page.conspect_text.value
+        talk.start("Ещё", "сломайся")
+        assert "не отвечает" in talk.status.value and not talk.asking
+        page.pick_tab("overview")
+        book = next(i for i in SAMPLE["library"]["items"].values() if i["id"] == "gutenberg:2680")
+        page.read(book)
+        reader = page.reader
+        assert any(i.content == "Спросить ассистента" for i in reader._menu_items())
+        talk = reader.open_assistant("Абзац")
+        assert [m["label"] for m in talk.materials] == ["Этот абзац", "Эта глава"]
+        talk.pick(talk.materials[1])
+        talk.start("Главные мысли", "Мысли?")
+        assert sent[-1][0] == talk.materials[1]["text"] and len(sent[-1][0]) > 5
+        reader.close()
+    finally:
+        assistant.find_models, assistant.ask = real
+        panel.change(on=False)
+
+
 def check_library():
     import io
     import zipfile
     from datetime import date, timedelta
 
     from library import catalog, categories, files, formats, reading, recommend
-    from pages import library as library_page, library_notes, reader as reader_page
+    from pages import library as library_page, library_assistant, library_notes, reader as reader_page
     import pages.achievments as achievments
 
     # --- normalization
@@ -849,7 +910,7 @@ def check_library():
     # --- LibraryPage and the reader with patched storage and a stubbed network
     saved = deepcopy(SAMPLE)
     SAMPLE["library"] = deepcopy(storage.LIBRARY_DEFAULT)
-    patch_storage(library_page, library_notes, reader_page)
+    patch_storage(library_page, library_notes, library_assistant, reader_page)
     old_json, old_text, old_download = catalog.fetch_json, catalog.fetch_text, files.download
     catalog.fetch_json, catalog.fetch_text = lib_fake_json, lambda url, **kw: LIB_STANDARD_EBOOKS
     downloads = []
@@ -984,6 +1045,7 @@ def check_library():
             page.delete_conspect()
             assert len(SAMPLE["library"]["conspects"]) == 1 and page.conspect_id is None
 
+            check_assistant(page, library_assistant)
             page.upload_bytes(make_epub(), "my-book.epub", open_after=False)
             local = [i for i in SAMPLE["library"]["items"].values() if i.get("local")]
             assert len(local) == 1 and local[0]["source"] == "local" and local[0]["downloaded"]["format"] == "epub"

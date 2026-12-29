@@ -41,6 +41,7 @@ LIBRARY_DEFAULT = {
         "sources": list(LIBRARY_SOURCES),
         "reminder": {"enabled": False, "time": "21:00"},
         "habit_link": True,
+        "assistant": {"on": False, "kind": "lmstudio", "base_url": "", "model": ""},
         "reader": {"theme": "light", "font": "serif", "size": 18, "line": 1.6, "width": 680, "mode": "paged"},
     },
 }
