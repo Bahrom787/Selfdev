@@ -26,6 +26,7 @@ const FROZEN = ["tasks", "calendar", "goals", "habits", "sleep", "diary", "mood"
   try {
     for (const viewport of [{ width: 360, height: 740 }, { width: 1366, height: 768 }]) {
       const context = await browser.newContext({ viewport, locale: "ru-RU", timezoneId: "Asia/Tashkent" });
+      await context.route((u) => u.hostname !== "127.0.0.1", (route) => route.abort()); // the library asks nobody during this test
       const page = await context.newPage();
       const errors = [];
       page.on("pageerror", (error) => errors.push(String(error)));
@@ -38,6 +39,7 @@ const FROZEN = ["tasks", "calendar", "goals", "habits", "sleep", "diary", "mood"
         await page.evaluate((hash) => { location.hash = hash; }, `#/${id}`);
         await page.waitForFunction((hash) => document.querySelector('[aria-current="page"]') && location.hash === hash, `#/${id}`);
         await page.locator(".view").first().waitFor();
+        if (id === "books") await page.waitForFunction(() => JSON.parse(localStorage.getItem("selfdev.data")).library?.book_of_day); // picked once a day, a moment after the shelf appears
         assert.equal(await page.locator(".frozen-note").count(), FROZEN.includes(id) ? 1 : 0, `${id}: note`);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${id}: wider than ${viewport.width}px`);
       }
