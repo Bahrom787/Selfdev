@@ -66,7 +66,7 @@ const TEXT = `Глава первая\n\nЧитать медленно поле�
       await page.locator(".book", { hasText: "О чтении" }).first().waitFor();
 
       // Off by default: nothing in the reader mentions it, no server is asked.
-      const openBook = async () => { await page.locator(".book", { hasText: "О чтении" }).first().click(); await button("Читать", dialog).click(); await page.locator(".r-page, .r-article, .reader", { hasText: "Читать медленно" }).first().waitFor(); };
+      const openBook = async () => { await page.locator(".book", { hasText: "О чтении" }).first().click(); await dialog.getByRole("button", { name: /^(Читать|Продолжить)/ }).first().click(); await page.locator(".r-page, .r-article, .reader", { hasText: "Читать медленно" }).first().waitFor(); };
       await openBook(); await openMore();
       assert.equal(await dialog.getByText("Спросить ассистента").count(), 0, "off means invisible");
       await button("Закрыть", dialog).click();
