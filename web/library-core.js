@@ -415,15 +415,16 @@
     return best;
   }
   function merge(records) {
-    const groups = [], byIsbn = new Map(), byKey = new Map();
+    const groups = [], byIsbn = new Map(), byKey = new Map(), byId = new Map();
     for (const rec of records) {
-      let target = null;
-      for (const i of rec.isbn || []) if (byIsbn.has(i)) { target = byIsbn.get(i); break; }
+      let target = byId.get(rec.id) ?? null; // the same page: one answer may lack the author
+      if (target === null) for (const i of rec.isbn || []) if (byIsbn.has(i)) { target = byIsbn.get(i); break; }
       const key = [titleKey(rec.title), authorKey(rec.authors), rec.lang || ""].join("|");
       const hasTitle = !!titleKey(rec.title);
       if (target === null && hasTitle && byKey.has(key)) target = byKey.get(key);
       if (target === null) { target = groups.length; groups.push([]); }
       groups[target].push(rec);
+      byId.set(rec.id, target);
       for (const i of rec.isbn || []) if (!byIsbn.has(i)) byIsbn.set(i, target);
       if (hasTitle && !byKey.has(key)) byKey.set(key, target);
     }

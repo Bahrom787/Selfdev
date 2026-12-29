@@ -111,8 +111,7 @@ const OLD = {
             ...(d && (d.getBoundingClientRect().right > innerWidth + 1 || d.getBoundingClientRect().bottom > innerHeight + 1) ? [`dialog ${JSON.stringify(d.getBoundingClientRect())} in ${innerWidth}x${innerHeight}, seen ${visualViewport.width}x${visualViewport.height}+${visualViewport.offsetLeft}+${visualViewport.offsetTop}`] : [])];
         });
         if (wide.length) layout.push(`${name}, ${what}: ${wide.join(" | ")}`);
-        if (SHOTS) { await page.waitForTimeout(350); const file = `${name}-${String(++shots).padStart(2, "0")}-${what}`; await page.screenshot({ path: join(SHOTS, `${file}.png`), fullPage: full });
-          if (process.env.SHOTS_LOG) for (const part of (await page.screenshot({ type: "jpeg", quality: 55, scale: "css", fullPage: full })).toString("base64").match(/.{1,4000}/g)) console.log(`SHOT ${file} ${part}`); }
+        if (SHOTS) { await page.waitForTimeout(350); await page.screenshot({ path: join(SHOTS, `${name}-${String(++shots).padStart(2, "0")}-${what}.png`), fullPage: full }); }
       };
 
       // The browser as it was left in December: records in localStorage, a book file in IndexedDB.

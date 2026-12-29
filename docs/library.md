@@ -1,8 +1,9 @@
 # Библиотека SelfDev: устройство
 
-Раздел «Книги» работает как электронная библиотека в обеих версиях:
+Раздел «Библиотека» (до декабря 2026 года назывался «Книги») работает как электронная библиотека в обеих версиях:
 настольной (Python + Flet, `library/` и `pages/library.py`) и веб-версии
-(PWA, `web/library-core.js`, `web/library.js`). Обе версии пишут одинаковые
+(PWA, `web/library-core.js`, `web/library.js`, `web/library-notes.js`,
+`web/library-reader.js`). Обе версии пишут одинаковые
 записи в раздел `library` общих данных, поэтому резервная копия переносится
 между ними. Старый список книг `books` не трогается и показывается на полке
 «Без файла».
@@ -13,7 +14,7 @@
 
 ```jsonc
 "library": {
-  "version": 1,
+  "version": 2,                       // 2: добавлены Викиучебник и конспекты
   "goal_minutes": 20,                 // ежедневная цель, 1..600
   "items": {                          // личная библиотека: id -> книга
     "gutenberg:1342": {
@@ -21,7 +22,7 @@
       "title": "Pride and Prejudice",
       "authors": ["Jane Austen"],
       "lang": "en",                    // ISO 639-1, "" если неизвестно
-      "source": "gutenberg",           // gutenberg | openlibrary | google | wikisource | standardebooks | local
+      "source": "gutenberg",           // gutenberg | openlibrary | google | wikisource | wikibooks | standardebooks | local
       "source_url": "https://www.gutenberg.org/ebooks/1342",
       "cover": "https://…jpg",         // "" если нет
       "description": "…",              // только текст, без HTML
@@ -29,6 +30,7 @@
       "categories": ["classics", "fiction"],   // id из раздела 3
       "year": 1813,                    // или null
       "isbn": [],
+      "rights": "pd-us",               // pd-us | pd | free | cc-by-sa, "" у своих и старых записей
       "access": "full",                // full | partial | borrow | none
       "formats": {"epub": "https://…", "txt": "https://…"},  // epub | pdf | fb2 | txt | html
       "read_url": "https://…",         // где читать или брать на сайте источника
@@ -51,6 +53,8 @@
     }
   },
   "collections": [{"id": "c-1", "name": "Стоики"}],
+  "conspects": [{"id": "k-…", "book": "gutenberg:1342", "title": "…", "text": "…",   // book "" — конспект по теме
+                 "created": "…", "updated": "…"}],                                    // текст до 200 000 знаков
   "days": {"2026-12-13": 1260},       // секунды чтения по дням
   "sessions": [{"book": "gutenberg:1342", "start": "2026-12-13T10:00:00", "seconds": 300}],  // новые первыми, не больше 500
   "book_of_day": {"date": "2026-12-13", "book": { /* запись каталога */ }},
@@ -58,7 +62,7 @@
     "categories": ["self_dev", "stoicism"],
     "languages": ["ru", "en"],
     "age": "adult",                    // adult | teen | kids
-    "sources": ["gutenberg", "openlibrary", "google", "wikisource", "standardebooks"],
+    "sources": ["gutenberg", "openlibrary", "google", "wikisource", "wikibooks", "standardebooks"],
     "reminder": {"enabled": false, "time": "21:00"},
     "habit_link": true,
     "reader": {"theme": "light", "font": "serif", "size": 18, "line": 1.6, "width": 680, "mode": "paged"}
@@ -71,11 +75,36 @@
 неотрицательных чисел; `sessions` — список словарей; `goal_minutes` — число
 от 1 до 600. Остальные поля дополняются значениями по умолчанию.
 
+**Старые данные.** Раздел версии 1 читается без потерь: книги, полки, прогресс,
+закладки, выделения, заметки, подборки и сеансы не меняются, один раз
+добавляется источник «Викиучебник», появляется пустой список конспектов.
+Незнакомые поля сохраняются как есть. Если раздел `library` повреждён, он не
+стирается: обе версии целиком откладывают его в список `library_damaged` и
+говорят об этом, остальные записи работают как обычно.
+Записи старого списка `books` не переписываются.
+
 Файлы книг в копию не входят: в браузере они лежат в IndexedDB, на компьютере
 в папке `library_files` рядом с `data.json`. Пометка `downloaded` после
 восстановления на другом устройстве сбрасывается, если файла нет.
 
 ## 2. Источники и единый каталог
+
+Каталог показывает только общественное достояние и книги под открытыми
+лицензиями. Всё остальное отбрасывается при разборе ответа, поэтому платных,
+выдаваемых на время и книг с фрагментом в каталоге нет. Уже добавленная раньше
+книга с полки не исчезает.
+
+| Код `rights` | Группа | Когда ставится |
+| --- | --- | --- |
+| `pd-us` | общественное достояние | Project Gutenberg с `copyright: false`, Standard Ebooks: свободно в США, в других странах срок может отличаться |
+| `pd` | общественное достояние | Open Library: `ebook_access: public`, есть скан и первое издание не моложе 96 лет; Google Books: `publicDomain: true` и доступ целиком |
+| `free` | общественное достояние | Викитека: общественное достояние или свободная лицензия, указана на странице текста |
+| `cc-by-sa` | открытая лицензия | Викиучебник: можно копировать и менять с указанием авторов и той же лицензией |
+
+Без сети и без поиска каталог открывается встроенной полкой `STARTER` из 25
+проверенных книг Викитеки и Викиучебника. Их наличие, текст и разрешение на
+чтение из браузера проверяет `scripts/check_catalog.js`
+(**Actions → Book sources check**).
 
 Все источники бесплатны и работают без ключей. Запись каталога — те же поля,
 что у книги выше, без личных полей, плюс `popularity` (число) и
@@ -84,13 +113,14 @@
 | Источник | Запрос | id | Доступ |
 | --- | --- | --- | --- |
 | Project Gutenberg (Gutendex) | `https://gutendex.com/books/?search=&languages=en,ru&topic=&page=` | `gutenberg:<id>` | `full`; форматы из `formats` (`application/epub+zip`, `text/plain…`, `text/html…`), обложка `image/jpeg` |
-| Open Library | `https://openlibrary.org/search.json?q=&page=&limit=20&fields=…` | `openlibrary:<OL…W>` | `ebook_access`: `public` → `full` (файлы `archive.org/download/<ia>/<ia>.epub|.pdf|_djvu.txt`), `borrowable` → `borrow`, иначе `none` |
-| Google Books | `https://www.googleapis.com/books/v1/volumes?q=&startIndex=&maxResults=20` | `google:<volumeId>` | `viewability`: `ALL_PAGES` → `full`, `PARTIAL` → `partial`, иначе `none`; `maturityRating: MATURE` → `mature` |
+| Open Library | `https://openlibrary.org/search.json?q=&page=&limit=20&fields=…` | `openlibrary:<OL…W>` | в запросе `ebook_access:public` и год издания; `full`, файлы `archive.org/download/<ia>/<ia>.epub|.pdf|_djvu.txt` |
+| Google Books | `https://www.googleapis.com/books/v1/volumes?q=&filter=free-ebooks&startIndex=&maxResults=20` | `google:<volumeId>` | только `publicDomain: true` и `viewability: ALL_PAGES` → `full`; `maturityRating: MATURE` → `mature` |
 | Викитека / Wikisource | `https://<lang>.wikisource.org/w/api.php?action=query&list=search&…&origin=*` | `wikisource:<lang>:<title>` | `full`, текст через `action=parse` (HTML очищается) |
+| Викиучебник / Wikibooks | тот же API на `<lang>.wikibooks.org` | `wikibooks:<lang>:<title>` | `full`; учебник из многих страниц собирается по оглавлению, до 400 страниц |
 | Standard Ebooks | лента `https://standardebooks.org/feeds/atom/new-releases` | `standardebooks:<path>` | `full`, EPUB по ссылке из ленты |
 
 Объединение: результаты нормализуются, затем дубликаты склеиваются, если
-совпал ISBN или совпали ключ названия (нижний регистр, без знаков и
+совпал `id`, совпал ISBN или совпали ключ названия (нижний регистр, без знаков и
 подзаголовка), фамилия первого автора и язык. У склеенной записи лучший
 доступ (`full > partial > borrow > none`), объединённые форматы и список
 источников.
@@ -124,7 +154,7 @@ blocks}], toc}`; блок — абзац, заголовок, цитата, ст
 - FB2 и FB2.ZIP: `section`, `title`, `p`, `poem/v`, `cite`, `epigraph`, обложка из `binary`.
 - TXT: UTF-8 или Windows-1251, главы по строкам «Глава», «Chapter», «Часть», служебный текст Gutenberg убирается.
 - HTML: только безопасные теги (`p`, `h1–h6`, `blockquote`, `em`, `strong`, `ul/ol/li`, `pre`, `br`, картинки из самой книги).
-- PDF: в браузере PDF.js, на компьютере текст страниц через `pypdf`.
+- PDF: в браузере PDF.js со слоем текста, поэтому выделения и заметки работают и в PDF (в сканах без текста выделять нечего); на компьютере текст страниц через `pypdf`.
 
 Безопасность: скрипты, стили, обработчики событий и внешние ссылки
 выбрасываются; XML с `DOCTYPE`/`ENTITY` не разбирается; в архиве проверяются
@@ -160,3 +190,27 @@ blocks}], toc}`; блок — абзац, заголовок, цитата, ст
 рекомендуются; в режиме `kids` остаются только детские темы, в `teen`
 убираются `mature` и ужасы. «Книга дня» выбирается один раз в сутки и
 сохраняется в `book_of_day`.
+
+## 7. Конспекты
+
+Конспект — свой текст пользователя о книге или теме. Его можно написать с нуля
+или собрать из выделений и заметок книги: они ложатся по порядку глав, цитаты
+начинаются с `>`. Повторный сбор дописывает только новое и не трогает
+написанное. Сохраняется сам, выгружается в файл `.md`. Удаление книги с полки
+конспект не удаляет. Правила одинаковы в `web/library-core.js` и
+`library/reading.py`, их сверяет `tests/test_library.py`.
+
+## 8. Поиск по библиотеке
+
+Вкладка «Поиск» ищет сразу в названиях и авторах своих книг, конспектах,
+выделениях, заметках и в тексте книг, сохранённых на устройстве. Регистр и
+«ё/е» не важны. Всё считается на устройстве, запрос никуда не отправляется.
+Текст разобранной книги браузер держит в хранилище `cache` под ключом
+`text:<id>`, чтобы второй поиск был быстрым.
+
+## 9. Проверки
+
+- `node tests/library_core.test.js` — правила данных и источников.
+- `python tests/test_library.py` — браузерная и настольная версии дают одинаковый результат, старые и повреждённые данные целы.
+- `node tests/web_library.js` — весь путь в Chrome на экранах 360×740 и 1366×768: старые записи и книга, каталог, загрузка TXT, EPUB и PDF, выделения, конспект, чтение без сети, резервная копия.
+- `python smoke_test.py` — программа для компьютера.

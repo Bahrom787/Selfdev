@@ -687,13 +687,13 @@ def _merge_group(group):
 
 
 def merge(records):
-    """Glue duplicates: same ISBN, or same title key + first author's surname + language."""
+    """Glue duplicates: same page, same ISBN, or same title key + first author's surname + language."""
     groups = []  # list of lists, in order of first appearance
-    by_isbn, by_key = {}, {}
+    by_isbn, by_key, by_id = {}, {}, {}
     for rec in records:
-        target = None
+        target = by_id.get(rec["id"])  # the same page: one answer may lack the author
         for isbn in rec.get("isbn") or []:
-            if isbn in by_isbn:
+            if target is None and isbn in by_isbn:
                 target = by_isbn[isbn]
                 break
         key = (title_key(rec["title"]), author_key(rec["authors"]), rec.get("lang") or "")
@@ -703,6 +703,7 @@ def merge(records):
             target = len(groups)
             groups.append([])
         groups[target].append(rec)
+        by_id[rec["id"]] = target
         for isbn in rec.get("isbn") or []:
             by_isbn.setdefault(isbn, target)
         if key[0]:

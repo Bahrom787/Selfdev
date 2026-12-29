@@ -28,6 +28,8 @@ const merged = LC.merge([...g, ...LC.normalizeOpenlibrary(ol)]);
 assert.strictEqual(merged.length, 1, "the same book from two sources is shown once");
 assert.deepStrictEqual(merged[0].sources.map((s) => s.source).sort(), ["gutenberg", "openlibrary"]);
 assert.strictEqual(merged[0].access, "full", "the best access wins");
+const bare = LC.merge([g[0], { ...g[0], authors: [], isbn: [] }]);
+assert.ok(bare.length === 1 && bare[0].authors.length, "the same page without its author is not a second book");
 
 // Only public-domain and openly licensed books get into the catalog, and each one says why it may be read.
 assert.deepStrictEqual(LC.normalizeOpenlibrary(ol).map((r) => [r.id, r.rights]), [["openlibrary:OL1W", "pd-us"]]);
