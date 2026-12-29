@@ -58,7 +58,7 @@ const CACHE_HOURS = 24;
 
 function hostOf(url) { try { return new URL(url).host; } catch (_) { return ""; } }
 async function waitTurn(host) {
-  const gap = HOST_GAP[host] ?? (/\.(wikisource|wikibooks)\.org$/.test(host) ? 250 : 500);
+  const gap = HOST_GAP[host] ?? (/\.(wikisource|wikibooks)\.org$/.test(host) ? 900 : 500);
   const prev = hostQueue[host] || Promise.resolve();
   let release;
   const mine = new Promise((r) => (release = r));
@@ -68,7 +68,18 @@ async function waitTurn(host) {
 }
 /** GET with a 24-hour cache, a per-host rate limit, a timeout and plain-language errors.
  *  type: "json" | "text" | "bytes". Bytes are never put in the catalog cache. */
-async function libFetch(url, { type = "json", cacheHours = CACHE_HOURS, timeout = 25000, onProgress } = {}) {
+async function libFetch(url, options = {}) {
+  // A book of many pages is worth waiting for: "patience" is how many times to wait when the source asks to slow down.
+  for (let left = options.patience || 0, wait = 5000; ; left--, wait = Math.min(wait * 2, 40000)) {
+    try { return await libFetchOnce(url, options); } catch (e) {
+      if (e.kind !== "rate" || left <= 0) throw e;
+      options.onWait?.();
+      await new Promise((r) => setTimeout(r, wait));
+      delete hostPause[hostOf(url)];
+    }
+  }
+}
+async function libFetchOnce(url, { type = "json", cacheHours = CACHE_HOURS, timeout = 25000, onProgress } = {}) {
   if (!/^https:\/\//.test(url)) throw new LibError("Небезопасный адрес источника");
   const host = hostOf(url);
   let cached = null;
@@ -249,18 +260,18 @@ function wikiChapters(html, base) {
 async function wikiHtml(rec, onProgress) {
   const [site, lang, ...rest] = rec.id.split(":");
   const get = async (title) => {
-    const page = await libFetch(LC.wikiParseUrl(site, lang, title), { timeout: 30000 });
+    const page = await libFetch(LC.wikiParseUrl(site, lang, title), { timeout: 30000, patience: 4, onWait: () => onProgress?.(0, 0, true) });
     if (!page?.parse) throw new LibError("Источник не нашёл эту страницу", "http");
-    const html = page.parse.text || "";
-    return { title: page.parse.title || title, html, length: html.replace(/<style[\s\S]*?<\/style>|<[^>]*>/g, "").trim().length };
+    const html = page.parse.text || "", text = html.replace(/<style[\s\S]*?<\/style>|<[^>]*>/g, "").replace(/\s+/g, " ").trim();
+    return { title: page.parse.title || title, html, text, length: text.length };
   };
   const top = await get(rest.join(":"));
   const head = `<h1>${LF.esc(rec.title)}</h1>`;
   const queue = wikiChapters(top.html, top.title);
-  // A long page with a few links to notes is the work itself; a textbook always keeps its text in chapters.
-  if (!queue.length || (site === "wikisource" && top.length > 6000)) return head + top.html;
+  if (!queue.length) return head + top.html;
   const parts = [head], known = new Set(queue);
-  if (site === "wikibooks" && top.length > 400) parts.push(top.html);
+  // The page above the chapters is a list of them, or also a foreword worth keeping.
+  if (top.length > (site === "wikibooks" ? 400 : 3000)) parts.push(top.html);
   let done = 0, failed = 0, cut = false;
   while (queue.length) {
     if (done >= WIKI_PAGES) { cut = true; break; }
@@ -273,7 +284,8 @@ async function wikiHtml(rec, onProgress) {
       const inner = page.length < 6000 ? wikiChapters(page.html, page.title).filter((t) => !known.has(t)) : [];
       inner.forEach((t) => known.add(t));
       queue.unshift(...inner);
-      if (inner.length < 2) parts.push(`<h2>${name}</h2>` + page.html);
+      const middle = page.text.slice(Math.floor(page.length / 2)).slice(0, 120); // some works also stand whole on the first page
+      if (inner.length < 2 && !(page.length > 400 && top.text.includes(middle))) parts.push(`<h2>${name}</h2>` + page.html);
     } catch (e) {
       if (e.kind === "offline" || e.kind === "rate") throw e;
       failed++;
@@ -394,7 +406,7 @@ async function downloadForOffline(rec) {
   const t = toastProgress("Скачиваю книгу…");
   try {
     update((d) => LC.addToLibrary(d, rec, ""));
-    const file = await downloadBook(rec, (got, total, chapters) => t.set(chapters ? `Загружаю главы: ${got} из ${total}` : `Скачиваю: ${formatBytes(got)}${total ? " из " + formatBytes(total) : ""}`));
+    const file = await downloadBook(rec, (got, total, chapters) => t.set(chapters ? chapterProgress(got, total) : `Скачиваю: ${formatBytes(got)}${total ? " из " + formatBytes(total) : ""}`));
     const parsed = file.format === "pdf" ? null : LF.parseBook(file.bytes, `book.${file.format}`, file.format === "html" ? "html" : "");
     if (parsed) for (const u of parsed.urls || []) URL.revokeObjectURL(u);
     const cover = await fetchCover(LC.safeUrl(rec.cover));
@@ -422,6 +434,7 @@ function manualFileDialog(rec) {
       btn("Добавить файл", () => { closeDialog(); uploadBook(rec); }, { kind: "outline", icon: "upload" }),
       online && h("a", { class: "btn quiet", href: online, target: "_blank", rel: "noopener noreferrer" }, icon("external"), "Читать у источника")]);
 }
+const chapterProgress = (n, total) => (total ? `Загружаю главы: ${n} из ${total}` : "Источник просит подождать, продолжу сам…");
 function toastProgress(text) {
   const box = document.getElementById("toasts");
   const span = h("span", { class: "grow" }, text);

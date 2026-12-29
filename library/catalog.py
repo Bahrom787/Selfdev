@@ -13,6 +13,7 @@ No API keys are used anywhere.
 
 import html
 import re
+import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
@@ -473,26 +474,39 @@ def wiki_chapters(page_html, base):
     return out
 
 
+def _patient(url, tries=4):
+    """A book of many pages is worth waiting for when the source asks to slow down."""
+    wait = 5
+    while True:
+        try:
+            return fetch_json(url)
+        except net.RateLimited:
+            if tries <= 0 or net.IS_BROWSER:
+                raise
+        tries -= 1
+        time.sleep(wait)
+        wait = min(wait * 2, 40)
+        net.forget_limit(url)
+
+
 def fetch_wiki(rec, on_progress=None):
     """A whole Wikisource or Wikibooks work as one HTML document (bytes), chapters included."""
     site, lang, title = rec["id"].split(":", 2)
 
     def get(name):
-        page = (fetch_json(wiki_parse_url(site, lang, name)) or {}).get("parse")
+        page = (_patient(wiki_parse_url(site, lang, name)) or {}).get("parse")
         if not page:
             raise net.FetchError("Источник не нашёл эту страницу")
         text = page.get("text") or ""
-        length = len(re.sub(r"(?s)<style.*?</style>|<[^>]*>", "", text).strip())
-        return page.get("title") or name, text, length
+        plain = " ".join(re.sub(r"(?s)<style.*?</style>|<[^>]*>", "", text).split())
+        return page.get("title") or name, text, plain
 
-    base, text, length = get(title)
+    base, text, top = get(title)
     parts = [f"<html><head><title>{html.escape(rec.get('title') or title)}</title></head><body>"
              f"<h1>{html.escape(rec.get('title') or title)}</h1>"]
     queue = wiki_chapters(text, base)
-    if not queue or (site == "wikisource" and length > 6000):
-        queue = []
-        parts.append(text)
-    elif site == "wikibooks" and length > 400:
+    # The page above the chapters is a list of them, or also a foreword worth keeping.
+    if not queue or len(top) > (400 if site == "wikibooks" else 3000):
         parts.append(text)
     known, done, failed = set(queue), 0, 0
     while queue:
@@ -506,7 +520,7 @@ def fetch_wiki(rec, on_progress=None):
             on_progress(done, done + len(queue))
         head = html.escape(" · ".join(name[len(base) + 1:].split("/")))
         try:
-            real, chapter, size = get(name)
+            real, chapter, plain = get(name)
         except net.FetchError as error:
             failed += 1
             if failed > 3 and failed > done / 3:
@@ -514,10 +528,11 @@ def fetch_wiki(rec, on_progress=None):
             parts.append(f"<h2>{head}</h2><p>Эта глава не загрузилась. Откройте её на сайте источника или "
                          "скачайте книгу ещё раз.</p>")
             continue
-        inner = [t for t in wiki_chapters(chapter, real) if t not in known] if size < 6000 else []
+        inner = [t for t in wiki_chapters(chapter, real) if t not in known] if len(plain) < 6000 else []
         known.update(inner)
         queue[:0] = inner
-        if len(inner) < 2:
+        middle = plain[len(plain) // 2:][:120]  # some works also stand whole on the first page
+        if len(inner) < 2 and not (len(plain) > 400 and middle in top):
             parts.append(f"<h2>{head}</h2>{chapter}")
     if failed and failed > done / 3:
         raise net.FetchError("Источник не отдал большую часть глав. Попробуйте ещё раз позже.")
@@ -544,6 +559,7 @@ STARTER = [
     ("wikisource", "ru", "Вишнёвый сад (Чехов)", "Антон Чехов", ["classics"], 1904),
     ("wikisource", "ru", "Исповедь (Толстой)", "Лев Толстой", ["philosophy", "biography"], 1882),
     ("wikisource", "ru", "Смерть Ивана Ильича (Толстой)", "Лев Толстой", ["classics", "fiction", "philosophy"], 1886),
+    ("wikisource", "ru", "Наедине с собой (Марк Аврелий; Роговин)", "Марк Аврелий", ["stoicism", "philosophy", "self_dev"], 1914),
     ("wikisource", "en", "The Art of War (Sun)", "Sun Tzu", ["philosophy", "history"], 1910),
     ("wikisource", "en", "The Time Machine (Heinemann text)", "H. G. Wells", ["scifi", "fiction"], 1895),
     ("wikisource", "en", "The Adventures of Sherlock Holmes (1892, US)", "Arthur Conan Doyle", ["detective", "fiction"], 1892),
@@ -551,6 +567,8 @@ STARTER = [
     ("wikisource", "en", "As a Man Thinketh", "James Allen", ["self_dev", "philosophy"], 1903),
     ("wikibooks", "ru", "Python", "Авторы Викиучебника", ["programming", "education"], None),
     ("wikibooks", "ru", "Реализации алгоритмов", "Авторы Викиучебника", ["programming", "education"], None),
+    ("wikibooks", "ru", "Самоучитель английского языка", "Авторы Викиучебника", ["languages", "education"], None),
+    ("wikibooks", "ru", "Знакомство с Linux", "Авторы Викиучебника", ["programming", "education"], None),
     ("wikibooks", "en", "Non-Programmer's Tutorial for Python 3", "Wikibooks contributors",
      ["programming", "education"], None),
     ("wikibooks", "en", "Study Skills", "Wikibooks contributors", ["self_dev", "education", "productivity"], None),

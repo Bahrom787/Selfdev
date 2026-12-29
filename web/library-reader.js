@@ -30,7 +30,7 @@ async function openReader(rec, at = null) {
     if (stored && stored.bytes) { bytes = new Uint8Array(stored.bytes); format = stored.format; }
     else {
       if (item.local) throw new LibError("Файл этой книги не найден в браузере. Загрузи его ещё раз через «Загрузить книгу».");
-      const got = await downloadBook(item, (n, total, chapters) => t.set(chapters ? `Загружаю главы: ${n} из ${total}` : `Загружаю: ${formatBytes(n)}${total ? " из " + formatBytes(total) : ""}`));
+      const got = await downloadBook(item, (n, total, chapters) => t.set(chapters ? chapterProgress(n, total) : `Загружаю: ${formatBytes(n)}${total ? " из " + formatBytes(total) : ""}`));
       bytes = got.bytes; format = got.format;
       storeFile(rec.id, bytes, format, { auto: true }).catch(() => {});
     }

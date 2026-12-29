@@ -43,12 +43,6 @@ const textOf = (html) => html.replace(/<style[\s\S]*?<\/style>|<[^>]*>/g, " ").r
     console.log(`  ${book.id}: ${line}`);
     await sleep(1200);
   }
-  // TEMPORARY: candidates
-  for (const [site, lang, q] of [["wikibooks", "ru", "шахматы"], ["wikibooks", "ru", "английский язык"], ["wikibooks", "ru", "Linux"], ["wikibooks", "ru", "алгебра"], ["wikibooks", "ru", "история"], ["wikisource", "ru", "Марк Аврелий наедине с собой"], ["wikisource", "ru", "Сенека письма к Луцилию"], ["wikisource", "uz", "roman"], ["wikibooks", "uz", "dastur"]]) {
-    const a = await get(LC.wikiSearchUrl(site, lang, q)); let t = a.status; try { t = JSON.parse(a.body).query.search.map((x) => `${x.title} (${x.wordcount})`).join("; "); } catch (_) {}
-    console.log(`  ? ${site} ${lang} ${q}: ${t}`); await sleep(1200);
-  }
-  { const a = await get(LC.wikiRecord("wikisource", "ru", "Человек в футляре (Чехов)").formats.epub); console.log(`  ? ws-export: ${a.status || a.error}, CORS ${a.cors}, ${a.body.length} chars, ${a.ms} ms`); }
   console.log("Sources");
   const urls = [
     ["Gutendex list", LC.gutendexUrl("", 1, null, ["ru", "en"], "")],

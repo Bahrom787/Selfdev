@@ -12,6 +12,11 @@ on:
 permissions:
   contents: read
 
+# The sources limit how often they answer: one check at a time.
+concurrency:
+  group: sources
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: ubuntu-latest

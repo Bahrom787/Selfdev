@@ -36,6 +36,7 @@ def check_same_catalog():
 def check_whole_wiki_book():
     """A book kept on many pages arrives whole, in order; a failed chapter is named, not dropped in silence."""
     link = lambda t, cls="": f'<li><a href="/wiki/{t}" {cls}>x</a></li>'  # noqa: E731
+    busy = ["Книга/Том 1"]  # the source asks to slow down once: the book still arrives whole
     pages = {
         "Книга": "<p>Оглавление</p>" + link("Книга/Том_1") + link("Книга/Пролог") + link("Чужая") +
                  link("Книга/Нет", 'class="new"'),
@@ -46,15 +47,20 @@ def check_whole_wiki_book():
     def fake(url, **_):
         title = dict(p.split("=", 1) for p in url.split("?")[1].split("&"))["page"]
         title = __import__("urllib.parse", fromlist=["x"]).unquote_plus(title)
+        if title in busy:
+            busy.remove(title)
+            raise net.RateLimited("429")
         if pages[title] is None:
             raise net.FetchError("503")
         return {"parse": {"title": title, "text": pages[title]}}
 
     old, catalog.fetch_json = catalog.fetch_json, fake
+    old_sleep, catalog.time.sleep = catalog.time.sleep, lambda seconds: None
     try:
         raw = catalog.fetch_wiki({**catalog.wiki_record("wikisource", "ru", "Книга"), "title": "Книга & Ко"})
     finally:
-        catalog.fetch_json = old
+        catalog.fetch_json, catalog.time.sleep = old, old_sleep
+    assert busy == []
     doc = formats.parse_document(raw, "wiki.html")
     text = [b["text"] for c in doc["chapters"] for b in c["blocks"]]
     assert doc["title"] == "Книга & Ко" and "Оглавление" not in text

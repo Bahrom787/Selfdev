@@ -35,6 +35,15 @@ class FetchError(Exception):
     """A network problem, with a message that can be shown to the person."""
 
 
+class RateLimited(FetchError):
+    """The source asked to slow down."""
+
+
+def forget_limit(url):
+    """Try a source again before its minute of rest is over (the caller has waited itself)."""
+    _blocked_until.pop(_host(url), None)
+
+
 def data_dir():
     return os.path.abspath(os.path.dirname(storage.FILE) or ".")
 
@@ -58,7 +67,7 @@ def _throttle(host):
     """Wait so that the same site gets at most one request per MIN_INTERVAL."""
     blocked = _blocked_until.get(host, 0)
     if blocked > time.monotonic():
-        raise FetchError("Источник временно ограничил запросы. Попробуйте через минуту.")
+        raise RateLimited("Источник временно ограничил запросы. Попробуйте через минуту.")
     wait = _last_request.get(host, 0) + MIN_INTERVAL - time.monotonic()
     if wait > 0:
         time.sleep(wait)
@@ -118,7 +127,7 @@ def _friendly(error, host=""):
     if isinstance(error, urllib.error.HTTPError):
         if error.code == 429:
             _blocked_until[host] = time.monotonic() + COOLDOWN_429
-            return FetchError("Источник временно ограничил запросы. Попробуйте через минуту.")
+            return RateLimited("Источник временно ограничил запросы. Попробуйте через минуту.")
         if error.code in (401, 403):
             return FetchError("Источник не дал доступ к этой книге")
         if error.code == 404:
