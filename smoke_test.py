@@ -473,6 +473,8 @@ def lib_fake_json(url):
         return deepcopy(LIB_GOOGLE)
     if "wikisource.org" in url:
         return deepcopy(LIB_WIKISOURCE)
+    if "wikibooks.org" in url:
+        return {"query": {"search": [{"ns": 0, "title": "Python/Циклы", "wordcount": 900}]}}
     raise AssertionError(f"unexpected request {url}")
 
 
@@ -556,24 +558,22 @@ def check_library():
     assert ol[0]["formats"]["epub"] == "https://archive.org/download/prideprejudice00aust/prideprejudice00aust.epub"
     assert ol[0]["formats"]["txt"].endswith("_djvu.txt") and ol[0]["year"] == 1813
     assert ol[0]["cover"] == "https://covers.openlibrary.org/b/id/14348537-M.jpg"
-    assert ol[1]["access"] == "borrow" and ol[1]["formats"] == {} and "self_dev" in ol[1]["categories"]
-    assert ol[2]["access"] == "none" and ol[2]["mature"]
+    assert len(ol) == 1 and ol[0]["rights"] == "pd-us"  # a loan and a book without a file are not open
+    modern = {"docs": [dict(LIB_OPENLIBRARY["docs"][0], key="/works/OL5W", first_publish_year=2018)]}
+    assert catalog.normalize_openlibrary(modern) == []  # an open scan of a modern book proves nothing
+    assert catalog.old_enough(1930, 2026) and not catalog.old_enough(1931, 2026) and not catalog.old_enough(None)
     assert catalog.normalize_lang("uzb") == "uz" and catalog.normalize_lang("rus") == "ru"
     assert catalog.normalize_lang("en-GB") == "en" and catalog.normalize_lang("xx-unknown") == "xx"
     assert catalog.normalize_lang("zzz") == ""
 
     google = catalog.normalize_google(LIB_GOOGLE)
-    habits_g = google[0]
-    assert habits_g["id"] == "google:XfFvDwAAQBAJ" and habits_g["access"] == "partial" and habits_g["formats"] == {}
-    assert habits_g["description"] == "No matter your goals, Atomic Habits offers a framework."
-    assert habits_g["cover"].startswith("https://") and habits_g["year"] == 2018
-    assert habits_g["isbn"] == ["9780735211292", "0735211299"]
-    assert google[1]["access"] == "full" and google[1]["formats"]["epub"].startswith("https://")
-    assert google[2]["access"] == "none" and google[2]["mature"]
+    assert [r["id"] for r in google] == ["google:pd-walden"] and google[0]["rights"] == "pd"  # previews are left out
+    assert google[0]["access"] == "full" and google[0]["formats"]["epub"].startswith("https://")
 
     ws = catalog.normalize_wikisource(LIB_WIKISOURCE, "ru")
     assert len(ws) == 1 and ws[0]["id"] == "wikisource:ru:Война и мир (Толстой)"
     assert ws[0]["title"] == "Война и мир" and ws[0]["authors"] == ["Толстой"] and ws[0]["access"] == "full"
+    assert ws[0]["rights"] == "free" and catalog.is_open(ws[0]) and not catalog.is_open({"rights": "x"})
     assert "action=parse" in ws[0]["formats"]["html"] and ws[0]["description"] == "Война и мир"
 
     se = catalog.normalize_standardebooks(LIB_STANDARD_EBOOKS)
@@ -590,9 +590,7 @@ def check_library():
     pride_m = next(r for r in merged if r["id"] == "gutenberg:1342")
     assert {s["source"] for s in pride_m["sources"]} == {"gutenberg", "openlibrary"}
     assert "pdf" in pride_m["formats"] and pride_m["year"] == 1813 and "9780141439518" in pride_m["isbn"]
-    atomic = [r for r in merged if catalog.title_key(r["title"]) == "atomic habits"]
-    assert len(atomic) == 1 and atomic[0]["access"] == "partial"
-    assert {s["access"] for s in atomic[0]["sources"]} == {"partial", "borrow"}
+    assert not [r for r in merged if catalog.title_key(r["title"]) == "atomic habits"]
     assert catalog.title_key("Walden; or, Life in the Woods") == "walden"
     assert catalog.title_key("Atomic Habits: An Easy Way") == "atomic habits"
 
@@ -627,6 +625,7 @@ def check_library():
         assert all(r["lang"] in ("en", "") for r in answer["items"])
         assert all("stoicism" in r["categories"] for r in answer["items"])
         assert catalog.search("", 1, [], ["en"], ["openlibrary"])["items"] == []  # needs a query
+        assert all(catalog.is_open(r) for r in answer["items"])
     finally:
         catalog.fetch_json, catalog.fetch_text = old_json, old_text
 
@@ -806,10 +805,9 @@ def check_library():
             recs = recommend.recommend(data, pool, 10)
             rec_ids = [r["id"] for r in recs]
             assert "gutenberg:1342" not in rec_ids  # already in the library
-            assert "openlibrary:OL99W" not in rec_ids and "google:mature1" not in rec_ids
             assert "openlibrary:OL66554W" not in rec_ids  # another source's copy of an owned book
             assert {"gutenberg:2680", "standardebooks:seneca/dialogues/aubrey-stewart"} <= set(rec_ids[:4])
-            assert rec_ids.index("gutenberg:2680") < rec_ids.index("google:XfFvDwAAQBAJ")
+            assert rec_ids.index("gutenberg:2680") < rec_ids.index("google:pd-walden")
             reading.prefs(data)["age"] = "kids"
             kids_book = dict(gut[1], id="gutenberg:kids", subjects=["Fairy tales", "Juvenile fiction"])
             assert [r["id"] for r in recommend.recommend(data, pool + [kids_book])] == ["gutenberg:kids"]
@@ -869,8 +867,10 @@ def check_library():
             first_count = len(page.results)
             page.load_more()
             assert page.cat_page == 2 and len(page.results) == first_count  # same fixture: merged, no duplicates
-            page._set_filter("cat_access", "full")
-            assert all(r["access"] == "full" for r in page.displayed())
+            page._set_filter("cat_access", "open")
+            assert page.displayed() and all(r["source"] == "wikibooks" for r in page.displayed())
+            page._set_filter("cat_access", "pd")
+            assert all(r["rights"] in ("pd", "pd-us", "free") for r in page.displayed())
             page.set_category("stoicism")
             assert page.category == "stoicism"
             page.toggle_source("google")

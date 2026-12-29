@@ -34,7 +34,7 @@ const FROZEN = ["tasks", "calendar", "goals", "habits", "sleep", "diary", "mood"
       const stored = () => page.evaluate(() => localStorage.getItem("selfdev.data"));
       const before = JSON.parse(await stored());
 
-      for (const id of ["home", "pomodoro", "water", "quotes", "settings", ...FROZEN]) {
+      for (const id of ["home", "books", "pomodoro", "water", "quotes", "settings", ...FROZEN]) {
         await page.evaluate((hash) => { location.hash = hash; }, `#/${id}`);
         await page.waitForFunction((hash) => document.querySelector('[aria-current="page"]') && location.hash === hash, `#/${id}`);
         await page.locator(".view").first().waitFor();

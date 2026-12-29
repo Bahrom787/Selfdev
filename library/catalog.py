@@ -1,4 +1,4 @@
-"""One catalog from five free sources (docs/library.md, section 2).
+"""One catalog from six free sources (docs/library.md, section 2).
 
 * ``normalize_*`` turn each source's raw answer into catalog records.
 * ``*_url`` build the request for a search, a category and a page.
@@ -6,6 +6,8 @@
 * ``search`` asks the chosen sources in parallel and returns merged records,
   which sources have another page and the error of each source that failed.
 
+Only public-domain works and openly licensed books get in: every ``normalize_*``
+drops the rest, and each record says in ``rights`` why it may be read.
 No API keys are used anywhere.
 """
 
@@ -13,17 +15,19 @@ import html
 import re
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from html.parser import HTMLParser
 
 from library import categories as cats, net
 from library.formats import BookFormatError, parse_xml
 
-SOURCES = ["gutenberg", "openlibrary", "google", "wikisource", "standardebooks"]
+SOURCES = ["gutenberg", "openlibrary", "google", "wikisource", "wikibooks", "standardebooks"]
 SOURCE_LABELS = {
     "gutenberg": "Project Gutenberg",
     "openlibrary": "Open Library",
     "google": "Google Books",
     "wikisource": "Викитека / Wikisource",
+    "wikibooks": "Викиучебник / Wikibooks",
     "standardebooks": "Standard Ebooks",
     "local": "Мой файл",
 }
@@ -34,8 +38,25 @@ ACCESS_LABELS = {
     "borrow": "Можно взять на время",
     "none": "Недоступна для чтения",
 }
+# Why a book may be shown and read here (the same codes as in web/library-core.js).
+RIGHTS = {
+    "pd-us": {"group": "pd", "label": "Общественное достояние",
+              "note": "Срок охраны истёк в США. В других странах он может быть дольше: проверьте правила своей "
+                      "страны, если хотите распространять книгу."},
+    "pd": {"group": "pd", "label": "Общественное достояние",
+           "note": "Источник отмечает книгу как общественное достояние в стране запроса."},
+    "free": {"group": "pd", "label": "Свободный текст",
+             "note": "Викитека хранит только тексты в общественном достоянии или под свободной лицензией. "
+                     "Точный статус указан на странице книги."},
+    "cc-by-sa": {"group": "open", "label": "Открытая лицензия CC BY-SA",
+                 "url": "https://creativecommons.org/licenses/by-sa/4.0/deed.ru",
+                 "note": "Можно читать, копировать и менять, если указать авторов Викиучебника и сохранить "
+                         "ту же лицензию."},
+}
+RIGHTS_GROUPS = {"pd": "Общественное достояние", "open": "Открытая лицензия"}
 ACCESS_RANK = {"full": 3, "partial": 2, "borrow": 1, "none": 0}
-SOURCE_RANK = {"local": -1, "gutenberg": 0, "standardebooks": 1, "wikisource": 2, "openlibrary": 3, "google": 4}
+SOURCE_RANK = {"local": -1, "gutenberg": 0, "standardebooks": 1, "wikisource": 2, "wikibooks": 3,
+               "openlibrary": 4, "google": 5}
 FORMATS = ["epub", "fb2", "txt", "html", "pdf"]
 PAGE_SIZE = 20
 
@@ -63,6 +84,13 @@ for _code, _two in _MARC.items():  # first code wins: the one Open Library uses 
     _TO_MARC.setdefault(_two, _code)
 WIKISOURCE_LANGS = {"ru", "en", "uk", "de", "fr", "es", "it", "pl", "pt", "la", "zh", "ja", "ar", "tr", "fi",
                     "sv", "nl", "el", "he", "fa", "hy", "be", "cs"}
+WIKIBOOKS_LANGS = {"ru", "en", "uk", "de", "fr", "es", "it", "pl", "pt", "zh", "ja", "ar", "tr", "fi", "sv", "nl",
+                   "cs", "kk", "uz"}
+# Two Wikimedia projects with one API.
+WIKI = {
+    "wikisource": {"host": "wikisource.org", "langs": WIKISOURCE_LANGS, "rights": "free"},
+    "wikibooks": {"host": "wikibooks.org", "langs": WIKIBOOKS_LANGS, "rights": "cc-by-sa"},
+}
 
 # Network access goes through these names so tests can replace them.
 fetch_json = net.get_json
@@ -150,7 +178,7 @@ def record(**fields):
     """A catalog record with every field from the spec."""
     rec = {
         "id": "", "title": "", "authors": [], "lang": "", "source": "", "source_url": "", "cover": "",
-        "description": "", "subjects": [], "categories": [], "year": None, "isbn": [], "access": "none",
+        "description": "", "subjects": [], "categories": [], "year": None, "isbn": [], "access": "none", "rights": "",
         "formats": {}, "read_url": "", "mature": False, "popularity": 0, "sources": [],
     }
     rec.update(fields)
@@ -164,6 +192,21 @@ def record(**fields):
         rec["sources"] = [{"source": rec["source"], "id": rec["id"], "url": rec["source_url"],
                            "access": rec["access"]}]
     return rec
+
+
+def is_open(rec):
+    return (rec or {}).get("rights") in RIGHTS
+
+
+def rights_of(rec):
+    """The rights entry of a record; books saved before rights were recorded have none."""
+    code = (rec or {}).get("rights") or WIKI.get((rec or {}).get("source"), {}).get("rights")
+    return RIGHTS.get(code)
+
+
+def old_enough(year, now=None):
+    """Published 96 or more years ago: out of copyright in the United States."""
+    return isinstance(year, int) and 0 < year <= (now or date.today().year) - 96
 
 
 def _flip_name(name):
@@ -201,6 +244,8 @@ def normalize_gutendex(raw):
             continue
         if item.get("media_type") not in (None, "Text"):
             continue
+        if item.get("copyright") is not False:
+            continue  # Gutenberg also hosts copyrighted books by permission: those are not open
         formats = {}
         cover = ""
         files = item.get("formats") or {}
@@ -229,7 +274,7 @@ def normalize_gutendex(raw):
             authors=[_flip_name(a.get("name", "")) for a in item.get("authors") or [] if isinstance(a, dict)],
             lang=normalize_lang(langs[0]) if langs else "", source="gutenberg", source_url=source_url,
             cover=cover, description=plain_text(item.get("summaries") or ""), subjects=subjects,
-            categories=found, year=None, isbn=[], access="full", formats=formats,
+            categories=found, year=None, isbn=[], access="full", rights="pd-us", formats=formats,
             read_url=formats.get("html") or source_url, popularity=int(item.get("download_count") or 0),
         ))
     return out
@@ -268,25 +313,18 @@ def normalize_openlibrary(raw, languages=()):
         langs = [normalize_lang(code) for code in doc.get("language") or []]
         lang = next((l for l in langs if l in languages), langs[0] if langs else "")
         ia = [i for i in doc.get("ia") or [] if isinstance(i, str) and re.fullmatch(r"[A-Za-z0-9._-]+", i)]
-        ebook = doc.get("ebook_access")
-        formats, read_url = {}, source_url
-        if ebook == "public" and ia:
-            access = "full"
-            first = ia[0]
-            base = f"https://archive.org/download/{first}/{first}"
-            formats = {"epub": base + ".epub", "pdf": base + ".pdf", "txt": base + "_djvu.txt"}
-            read_url = f"https://archive.org/details/{first}"
-        elif ebook == "borrowable":
-            access = "borrow"
-        else:
-            access = "none"
+        # "public" only means that the scan opens without a loan, so the year has to confirm the public domain.
+        if doc.get("ebook_access") != "public" or not ia or not old_enough(_year(doc.get("first_publish_year"))):
+            continue
+        base = f"https://archive.org/download/{ia[0]}/{ia[0]}"
+        formats = {"epub": base + ".epub", "pdf": base + ".pdf", "txt": base + "_djvu.txt"}
         cover = f"https://covers.openlibrary.org/b/id/{doc['cover_i']}-M.jpg" if doc.get("cover_i") else ""
         out.append(record(
             id=f"openlibrary:{work}", title=doc.get("title"), authors=list(doc.get("author_name") or []),
             lang=lang, source="openlibrary", source_url=source_url, cover=cover,
             description=plain_text(doc.get("first_sentence") or ""), subjects=list(doc.get("subject") or [])[:20],
-            year=_year(doc.get("first_publish_year")), isbn=_clean_isbn(doc.get("isbn")), access=access,
-            formats=formats, read_url=read_url,
+            year=_year(doc.get("first_publish_year")), isbn=_clean_isbn(doc.get("isbn")), access="full",
+            rights="pd-us", formats=formats, read_url=f"https://archive.org/details/{ia[0]}",
             popularity=int(doc.get("readinglog_count") or 0) + int(doc.get("edition_count") or 0),
         ))
     return out
@@ -307,7 +345,7 @@ def google_url(query="", page=1, category=None, languages=(), sort=None):
     if not parts:
         return None
     params = {"q": " ".join(parts), "startIndex": (max(1, int(page)) - 1) * PAGE_SIZE, "maxResults": PAGE_SIZE,
-              "printType": "books"}
+              "printType": "books", "filter": "free-ebooks"}
     if len(languages) == 1:
         params["langRestrict"] = languages[0]
     if sort == "new":
@@ -324,14 +362,13 @@ def normalize_google(raw):
         access_info = item.get("accessInfo") or {}
         if not info.get("title"):
             continue
-        view = access_info.get("viewability")
-        access = {"ALL_PAGES": "full", "PARTIAL": "partial"}.get(view, "none")
+        if access_info.get("publicDomain") is not True or access_info.get("viewability") != "ALL_PAGES":
+            continue  # "free" on Google can be a publisher's giveaway
         formats = {}
-        if access == "full":
-            for kind in ("epub", "pdf"):
-                link = (access_info.get(kind) or {}).get("downloadLink")
-                if link:
-                    formats[kind] = _https(link)
+        for kind in ("epub", "pdf"):
+            link = (access_info.get(kind) or {}).get("downloadLink")
+            if link:
+                formats[kind] = _https(link)
         isbn = [i.get("identifier") for i in info.get("industryIdentifiers") or []
                 if isinstance(i, dict) and str(i.get("type", "")).startswith("ISBN")]
         links = info.get("imageLinks") or {}
@@ -343,7 +380,8 @@ def normalize_google(raw):
             id=f"google:{item['id']}", title=title, authors=list(info.get("authors") or []),
             lang=normalize_lang(info.get("language")), source="google", source_url=source_url, cover=cover,
             description=plain_text(info.get("description") or ""), subjects=list(info.get("categories") or []),
-            year=_year(info.get("publishedDate")), isbn=_clean_isbn(isbn), access=access, formats=formats,
+            year=_year(info.get("publishedDate")), isbn=_clean_isbn(isbn), access="full", rights="pd",
+            formats=formats,
             read_url=_https(access_info.get("webReaderLink") or info.get("previewLink") or source_url),
             mature=info.get("maturityRating") == "MATURE",
             popularity=int(info.get("ratingsCount") or 0),
@@ -356,43 +394,171 @@ def google_more(raw, page, count):
     return count > 0 and int((raw or {}).get("totalItems") or 0) > page * PAGE_SIZE
 
 
-# -------------------------------------------------------------- Wikisource
+# ---------------------------------------------------- Wikisource, Wikibooks
 
-def wikisource_url(lang, query, page=1):
-    params = {"action": "query", "list": "search", "srsearch": query, "srnamespace": 0, "srlimit": PAGE_SIZE,
-              "sroffset": (max(1, int(page)) - 1) * PAGE_SIZE, "format": "json", "origin": "*"}
-    return f"https://{lang}.wikisource.org/w/api.php?" + urllib.parse.urlencode(params)
+def _wiki_api(site, lang, params):
+    return (f"https://{lang}.{WIKI[site]['host']}/w/api.php?"
+            + urllib.parse.urlencode({**params, "format": "json", "origin": "*"}))
 
 
-def wikisource_page_urls(lang, title):
-    """Where the text of a Wikisource page can be taken: parse API (HTML) and the EPUB export."""
-    parse = (f"https://{lang}.wikisource.org/w/api.php?"
-             + urllib.parse.urlencode({"action": "parse", "page": title, "prop": "text", "format": "json",
-                                       "formatversion": 2, "origin": "*", "disablelimitreport": 1}))
-    epub = "https://ws-export.wmcloud.org/?" + urllib.parse.urlencode({"format": "epub", "lang": lang,
-                                                                         "page": title})
-    return {"html": parse, "epub": epub}
+def wiki_search_url(site, lang, query, page=1):
+    return _wiki_api(site, lang, {"action": "query", "list": "search", "srsearch": query, "srnamespace": 0,
+                                  "srlimit": PAGE_SIZE, "sroffset": (max(1, int(page)) - 1) * PAGE_SIZE})
+
+
+def wiki_parse_url(site, lang, title):
+    return _wiki_api(site, lang, {"action": "parse", "page": title, "prop": "text", "formatversion": 2,
+                                  "disablelimitreport": 1, "redirects": 1})
+
+
+def wiki_record(site, lang, title, **extra):
+    shown, authors = title, []
+    match = re.match(r"^(.*?)\s*\(([^()0-9]{3,60})\)$", title) if site == "wikisource" else None
+    if match:
+        shown, authors = match.group(1), [match.group(2)]
+    url = f"https://{lang}.{WIKI[site]['host']}/wiki/" + urllib.parse.quote(title.replace(" ", "_"))
+    formats = {"html": wiki_parse_url(site, lang, title)}
+    if site == "wikisource":
+        formats["epub"] = "https://ws-export.wmcloud.org/?" + urllib.parse.urlencode(
+            {"format": "epub", "lang": lang, "page": title})
+    fields = {"id": f"{site}:{lang}:{title}", "title": shown, "authors": authors, "lang": lang, "source": site,
+              "source_url": url, "access": "full", "rights": WIKI[site]["rights"], "formats": formats,
+              "read_url": url}
+    fields.update(extra)
+    return record(**fields)
+
+
+def normalize_wiki(site, raw, lang):
+    out, seen = [], set()
+    for hit in ((raw or {}).get("query") or {}).get("search", []) or []:
+        title = hit.get("title") if isinstance(hit, dict) else None
+        if not title or ":" in title:
+            continue  # service pages
+        inside = "/" in title
+        if inside:
+            # A textbook's chapters are sub-pages: a hit in a chapter leads to the book.
+            if site != "wikibooks":
+                continue
+            title = title.split("/")[0].strip()
+        if not title or title in seen:
+            continue
+        seen.add(title)
+        out.append(wiki_record(site, lang, title, description="" if inside else plain_text(hit.get("snippet") or ""),
+                               popularity=int(hit.get("wordcount") or 0) // 1000))
+    return out
 
 
 def normalize_wikisource(raw, lang):
+    return normalize_wiki("wikisource", raw, lang)
+
+
+WIKI_PAGES = 400  # a very long book stops here and says so
+
+
+def wiki_chapters(page_html, base):
+    """Sub-pages of a wiki page in the order the page lists them."""
     out = []
-    for hit in ((raw or {}).get("query") or {}).get("search", []) or []:
-        title = hit.get("title") if isinstance(hit, dict) else None
-        if not title or "/" in title or ":" in title:
-            continue  # sub-pages (chapters) and service pages
-        authors = []
-        match = re.match(r"^(.*?)\s*\(([^()0-9]{3,60})\)$", title)
-        shown = title
-        if match:
-            shown, authors = match.group(1), [match.group(2)]
-        source_url = f"https://{lang}.wikisource.org/wiki/" + urllib.parse.quote(title.replace(" ", "_"))
-        out.append(record(
-            id=f"wikisource:{lang}:{title}", title=shown, authors=authors, lang=lang, source="wikisource",
-            source_url=source_url, description=plain_text(hit.get("snippet") or ""), access="full",
-            formats=wikisource_page_urls(lang, title), read_url=source_url,
-            popularity=int(hit.get("wordcount") or 0) // 1000,
-        ))
+    for tag in re.findall(r"<a\b[^>]*>", page_html or ""):
+        if re.search(r'class="[^"]*\bnew\b', tag):
+            continue  # the chapter is not written yet
+        match = re.search(r'href="(?:/wiki/|\./)([^"?#]+)', tag)
+        if not match:
+            continue
+        title = urllib.parse.unquote(html.unescape(match.group(1))).replace("_", " ")
+        if title.startswith(base + "/") and len(title) > len(base) + 1 and title not in out:
+            out.append(title)
     return out
+
+
+def fetch_wiki(rec, on_progress=None):
+    """A whole Wikisource or Wikibooks work as one HTML document (bytes), chapters included."""
+    site, lang, title = rec["id"].split(":", 2)
+
+    def get(name):
+        page = (fetch_json(wiki_parse_url(site, lang, name)) or {}).get("parse")
+        if not page:
+            raise net.FetchError("Источник не нашёл эту страницу")
+        text = page.get("text") or ""
+        length = len(re.sub(r"(?s)<style.*?</style>|<[^>]*>", "", text).strip())
+        return page.get("title") or name, text, length
+
+    base, text, length = get(title)
+    parts = [f"<html><head><title>{html.escape(rec.get('title') or title)}</title></head><body>"
+             f"<h1>{html.escape(rec.get('title') or title)}</h1>"]
+    queue = wiki_chapters(text, base)
+    if not queue or (site == "wikisource" and length > 6000):
+        queue = []
+        parts.append(text)
+    elif site == "wikibooks" and length > 400:
+        parts.append(text)
+    known, done, failed = set(queue), 0, 0
+    while queue:
+        if done >= WIKI_PAGES:
+            parts.append(f"<h2>Продолжение на сайте источника</h2><p>Загружены первые {WIKI_PAGES} страниц "
+                         "этой книги.</p>")
+            break
+        name = queue.pop(0)
+        done += 1
+        if on_progress:
+            on_progress(done, done + len(queue))
+        head = html.escape(" · ".join(name[len(base) + 1:].split("/")))
+        try:
+            real, chapter, size = get(name)
+        except net.FetchError as error:
+            failed += 1
+            if failed > 3 and failed > done / 3:
+                raise net.FetchError(f"Источник не отдал большую часть глав. {error}") from None
+            parts.append(f"<h2>{head}</h2><p>Эта глава не загрузилась. Откройте её на сайте источника или "
+                         "скачайте книгу ещё раз.</p>")
+            continue
+        inner = [t for t in wiki_chapters(chapter, real) if t not in known] if size < 6000 else []
+        known.update(inner)
+        queue[:0] = inner
+        if len(inner) < 2:
+            parts.append(f"<h2>{head}</h2>{chapter}")
+    if failed and failed > done / 3:
+        raise net.FetchError("Источник не отдал большую часть глав. Попробуйте ещё раз позже.")
+    parts.append("</body></html>")
+    return "\n".join(parts).encode("utf-8")
+
+
+# ------------------------------------------------------------ starter shelf
+
+# Well-known free works that open at once; the same list as in web/library-core.js (a test compares them).
+# (site, language, page title, author, categories, year of the first publication)
+STARTER = [
+    ("wikisource", "ru", "Герой нашего времени (Лермонтов)", "Михаил Лермонтов", ["classics", "fiction"], 1840),
+    ("wikisource", "ru", "Евгений Онегин (Пушкин)", "Александр Пушкин", ["classics", "fiction"], 1833),
+    ("wikisource", "ru", "Капитанская дочка (Пушкин)", "Александр Пушкин", ["classics", "fiction", "history"], 1836),
+    ("wikisource", "ru", "Мёртвые души (Гоголь)", "Николай Гоголь", ["classics", "fiction"], 1842),
+    ("wikisource", "ru", "Ревизор (Гоголь)", "Николай Гоголь", ["classics"], 1836),
+    ("wikisource", "ru", "Преступление и наказание (Достоевский)", "Фёдор Достоевский",
+     ["classics", "fiction", "psychology"], 1866),
+    ("wikisource", "ru", "Обломов (Гончаров)", "Иван Гончаров", ["classics", "fiction"], 1859),
+    ("wikisource", "ru", "Отцы и дети (Тургенев)", "Иван Тургенев", ["classics", "fiction"], 1862),
+    ("wikisource", "ru", "Палата № 6 (Чехов)", "Антон Чехов", ["classics", "fiction", "psychology"], 1892),
+    ("wikisource", "ru", "Человек в футляре (Чехов)", "Антон Чехов", ["classics", "fiction"], 1898),
+    ("wikisource", "ru", "Вишнёвый сад (Чехов)", "Антон Чехов", ["classics"], 1904),
+    ("wikisource", "ru", "Исповедь (Толстой)", "Лев Толстой", ["philosophy", "biography"], 1882),
+    ("wikisource", "ru", "Смерть Ивана Ильича (Толстой)", "Лев Толстой", ["classics", "fiction", "philosophy"], 1886),
+    ("wikisource", "en", "The Art of War (Sun)", "Sun Tzu", ["philosophy", "history"], 1910),
+    ("wikisource", "en", "The Time Machine (Heinemann text)", "H. G. Wells", ["scifi", "fiction"], 1895),
+    ("wikisource", "en", "The Adventures of Sherlock Holmes", "Arthur Conan Doyle", ["detective", "fiction"], 1892),
+    ("wikisource", "en", "Autobiography of Benjamin Franklin", "Benjamin Franklin", ["biography", "self_dev"], 1791),
+    ("wikisource", "en", "As a Man Thinketh", "James Allen", ["self_dev", "philosophy"], 1903),
+    ("wikibooks", "ru", "Python", "Авторы Викиучебника", ["programming", "education"], None),
+    ("wikibooks", "ru", "Реализации алгоритмов", "Авторы Викиучебника", ["programming", "education"], None),
+    ("wikibooks", "ru", "Шахматы", "Авторы Викиучебника", ["education"], None),
+    ("wikibooks", "en", "Non-Programmer's Tutorial for Python 3", "Wikibooks contributors",
+     ["programming", "education"], None),
+    ("wikibooks", "en", "Study Skills", "Wikibooks contributors", ["self_dev", "education", "productivity"], None),
+    ("wikibooks", "en", "Russian", "Wikibooks contributors", ["languages", "education"], None),
+]
+
+
+def starter_shelf():
+    return [wiki_record(site, lang, title, authors=[author], categories=list(categories), year=year, popularity=100)
+            for site, lang, title, author, categories, year in STARTER]
 
 
 # ---------------------------------------------------------- Standard Ebooks
@@ -437,7 +603,8 @@ def normalize_standardebooks(xml_text):
         out.append(record(
             id=f"standardebooks:{path}", title=title, authors=authors, lang=lang, source="standardebooks",
             source_url=page_url, cover=cover, description=plain_text(summary), subjects=subjects,
-            categories=found, year=_year(entry.findtext(_DC + "issued")), access="full", formats=formats,
+            categories=found, year=_year(entry.findtext(_DC + "issued")), access="full", rights="pd-us",
+            formats=formats,
             read_url=page_url, popularity=50,
         ))
     return out
@@ -481,7 +648,7 @@ def _merge_group(group):
         for src in other["sources"]:
             if src["id"] not in {s["id"] for s in best["sources"]}:
                 best["sources"].append(src)
-        for key in ("cover", "description", "lang", "read_url"):
+        for key in ("cover", "description", "lang", "read_url", "rights"):
             if not best.get(key) and other.get(key):
                 best[key] = other[key]
         if len(other.get("description") or "") > len(best.get("description") or "") * 2:
@@ -553,17 +720,17 @@ def _search_source(source, query, page, category, languages, sort):
         raw = fetch_json(url)
         items = normalize_google(raw)
         return items, google_more(raw, page, len((raw or {}).get("items") or []))
-    if source == "wikisource":
+    if source in WIKI:
         words = query
-        langs = [l for l in languages if l in WIKISOURCE_LANGS][:2] or ["ru", "en"]
+        langs = [l for l in languages if l in WIKI[source]["langs"]][:2] or ([] if languages else ["ru", "en"])
         records, more = [], False
         for lang in langs:
             term = words or (cats.BY_ID[category]["wikisource"].get(lang) if category in cats.BY_ID
                              else "")
             if not term:
                 continue
-            raw = fetch_json(wikisource_url(lang, term, page))
-            records.append(normalize_wikisource(raw, lang))
+            raw = fetch_json(wiki_search_url(source, lang, term, page))
+            records.append(normalize_wiki(source, raw, lang))
             more = more or "continue" in (raw or {})
         return _interleave(records), more
     if source == "standardebooks":
@@ -613,7 +780,11 @@ def search(query="", page=1, categories=(), languages=(), sources=None, sort=Non
             items = [r for r in items if not r["lang"] or r["lang"] in languages]
         results[source] = items
         more[source] = has_more
-    merged = merge(_interleave([results[s] for s in sources if s in results]))
+    # The built-in shelf needs no network, so a search shows something even while the sources are silent.
+    starter = [r for r in starter_shelf() if r["source"] in sources and _matches(r, query)
+               and (not category or category in r["categories"]) and (not languages or r["lang"] in languages)
+               ] if int(page) == 1 and not sort else []
+    merged = [r for r in merge(starter + _interleave([results[s] for s in sources if s in results])) if is_open(r)]
     return {"items": merged, "more": more, "errors": errors}
 
 
@@ -637,7 +808,7 @@ def access_label(access):
 
 def best_format(rec, available=None):
     """The format the reader should download: EPUB first, then FB2, TXT, HTML, PDF."""
-    order = ["html", "epub", "txt", "pdf"] if rec.get("source") == "wikisource" else FORMATS
+    order = ["html", "epub", "txt", "pdf"] if rec.get("source") in WIKI else FORMATS
     formats = rec.get("formats") or {}
     for kind in order:
         if kind in formats and formats[kind] and (available is None or kind in available):

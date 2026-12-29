@@ -60,7 +60,18 @@ function withDefaults(d) {
   if (self.LibraryCore) LibraryCore.libraryDefaults(d.library);
   return d;
 }
-function readData(raw) { return raw === null ? null : withDefaults(validate(JSON.parse(raw))); }
+/** Until December 2026 nothing checked the library section, so a damaged one can be stored. It must not take the diary
+ *  and the tasks down with it: it moves aside, whole, and the library starts empty. */
+function setAsideLibrary(data) {
+  if (!isObj(data) || !("library" in data)) return data;
+  try { LibraryCore.validateLibrary(data.library); } catch (_) {
+    data.library_damaged = [...(Array.isArray(data.library_damaged) ? data.library_damaged : []), data.library];
+    delete data.library;
+    LAST_PROBLEM = { kind: "library", message: "Раздел библиотеки был повреждён. Он отложен целиком, остальные записи на месте." };
+  }
+  return data;
+}
+function readData(raw) { return raw === null ? null : withDefaults(validate(setAsideLibrary(JSON.parse(raw)))); }
 
 let CACHE = null;
 let pendingCorruptCopy = null;
@@ -369,6 +380,7 @@ function toggleTheme() { update((d) => { d.theme = d.theme === "dark" ? "light" 
 /* ================================================================ sections */
 const SECTIONS = [
   { id: "home", title: "Главная", icon: "home", render: renderDashboard },
+  { id: "books", title: "Библиотека", icon: "book", render: renderLibrary }, // the id is older than the title: saved links keep working
   { id: "pomodoro", title: "Pomodoro", icon: "timer", render: renderPomodoro },
   { id: "tasks", title: "Задачи", icon: "tasks", render: renderTasks },
   { id: "calendar", title: "Календарь", icon: "calendar", render: renderCalendar },
@@ -377,7 +389,6 @@ const SECTIONS = [
   { id: "water", title: "Вода", icon: "water", render: renderWater },
   { id: "sleep", title: "Сон", icon: "moon", render: renderSleep },
   { id: "diary", title: "Дневник", icon: "diary", render: renderDiary },
-  { id: "books", title: "Книги", icon: "book", render: renderLibrary },
   { id: "balance", title: "Баланс", icon: "donut", render: renderBalance },
   { id: "mood", title: "Настроение", icon: "mood", render: renderMood },
   { id: "breathing", title: "Дыхание", icon: "air", render: renderBreathing },
@@ -393,7 +404,7 @@ const FROZEN = new Set(["tasks", "calendar", "goals", "habits", "sleep", "diary"
 const frozenNote = () => h("div", { class: "note frozen-note" }, icon("info"),
   h("span", { class: "grow" }, "Раздел работает как прежде, но больше не развивается. Записи остаются здесь, их можно передать в LIFEOS и 2027go."),
   btn("Передать", () => go("settings"), { kind: "quiet", icon: "share" }));
-const QUICK = ["home", "tasks", "habits", "diary"];
+const QUICK = ["home", "books", "tasks", "diary"];
 const byId = Object.fromEntries(SECTIONS.map((s) => [s.id, s]));
 let current = "home";
 let flash = null; // {kind, index}: the row to "pop" after a change
@@ -406,7 +417,7 @@ function go(id) {
 }
 function render() {
   const id = (location.hash.match(/^#\/([\w-]+)/) || [])[1] || "home";
-  const sec = byId[id] || byId.home;
+  const sec = byId[id === "library" ? "books" : id] || byId.home;
   const changed = sec.id !== current;
   current = sec.id;
   cleanup.forEach((fn) => fn()); cleanup = [];
@@ -573,7 +584,7 @@ function renderDashboard() {
   ];
   const cards = [tasksCard, focusCard, ...tiles];
   cards.forEach((c, i) => { if (animate) c.style.animationDelay = `${i * 70}ms`; else c.classList.remove("reveal"); });
-  return h("div", { class: "view home" }, hero, h("div", { class: "grid" }, tasksCard, focusCard), h("div", { class: "grid" }, tiles));
+  return h("div", { class: "view home" }, hero, h("div", { class: "grid" }, tasksCard, focusCard), h("div", { class: "grid" }, continueCard("m-6"), goalCard("m-6")), h("div", { class: "grid" }, tiles));
 }
 
 /* ================================================================ tasks */

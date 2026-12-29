@@ -12,7 +12,7 @@ import storage
 
 SHELVES = {"want": "Хочу прочитать", "reading": "Читаю сейчас", "read": "Прочитано"}
 ITEM_FIELDS = ["id", "title", "authors", "lang", "source", "source_url", "cover", "description", "subjects",
-               "categories", "year", "isbn", "access", "formats", "read_url", "mature"]
+               "categories", "year", "isbn", "access", "rights", "formats", "read_url", "mature"]
 IDLE_LIMIT = 120  # seconds without any action after which the reading timer stops
 MIN_SESSION = 10  # shorter sessions are not saved
 MAX_SESSIONS = 500
@@ -93,7 +93,7 @@ def add_to_library(data, rec, shelf="want"):
         "categories": list(rec.get("categories") or []), "isbn": list(rec.get("isbn") or []),
         "formats": dict(rec.get("formats") or {}), "lang": rec.get("lang") or "",
         "cover": rec.get("cover") or "", "description": rec.get("description") or "",
-        "access": rec.get("access") or "none", "mature": bool(rec.get("mature")),
+        "access": rec.get("access") or "none", "rights": rec.get("rights") or "", "mature": bool(rec.get("mature")),
         "shelf": shelf if shelf in SHELVES else "", "favorite": False, "collections": [],
         "added_at": now_iso(), "last_opened": "", "finished_at": "", "progress": 0.0,
         "position": {"chapter": 0, "block": 0}, "seconds": 0, "downloaded": None,
@@ -106,7 +106,7 @@ def add_to_library(data, rec, shelf="want"):
 def ensure_item(item):
     """Fill personal fields of an item from an older or foreign copy."""
     defaults = {"authors": [], "lang": "", "source": "", "source_url": "", "cover": "", "description": "",
-                "subjects": [], "categories": [], "year": None, "isbn": [], "access": "none", "formats": {},
+                "subjects": [], "categories": [], "year": None, "isbn": [], "access": "none", "rights": "", "formats": {},
                 "read_url": "", "mature": False, "shelf": "", "favorite": False, "collections": [],
                 "added_at": "", "last_opened": "", "finished_at": "", "progress": 0.0,
                 "position": {"chapter": 0, "block": 0}, "seconds": 0, "downloaded": None, "local": False,
@@ -294,6 +294,142 @@ def all_notes(data):
         for mark in item.get("highlights") or []:
             out.append((item, mark, "highlights"))
     return sorted(out, key=lambda x: x[1].get("created") or "", reverse=True)
+
+
+# ------------------------------------------------------------- conspects
+
+# A conspect is the reader's own text (Markdown). It names its book but does not belong to it: removing the
+# book leaves the conspect. "marks" are the highlights and notes already put into it. Same rules as the web app.
+CONSPECT_LIMIT = 200_000
+
+
+def _place(mark):
+    return int(mark.get("chapter") or 0), int(mark.get("block") or 0), int(mark.get("start") or 0)
+
+
+def book_marks(item):
+    return sorted(list((item or {}).get("highlights") or []) + list((item or {}).get("notes") or []), key=_place)
+
+
+def marks_to_text(item, marks, names=()):
+    """Highlights and notes in reading order as Markdown; ``names`` are chapter titles when known."""
+    pdf = "page" in ((item or {}).get("position") or {})
+    out, chapter = [], None
+    for mark in marks:
+        if mark.get("chapter") != chapter:
+            chapter = mark.get("chapter")
+            number = int(chapter or 0)
+            name = str(names[number] or "").strip() if number < len(names) else ""
+            out.append(f"## {f'Страница {number + 1}' if pdf else name or f'Глава {number + 1}'}")
+        text = str(mark.get("text") or "").strip()
+        if "color" in mark:  # a highlight quotes the book, a note is the reader's own words
+            if text:
+                out.append("\n".join(f"> {line.strip()}" for line in text.split("\n")))
+            if str(mark.get("note") or "").strip():
+                out.append(str(mark["note"]).strip())
+        elif text:
+            out.append(text)
+    return "\n\n".join(out)
+
+
+def conspects_of(data, book_id=None):
+    return sorted((c for c in lib(data)["conspects"] if book_id is None or c.get("book") == book_id),
+                  key=lambda c: c.get("updated") or "", reverse=True)
+
+
+def save_conspect(data, conspect_id="", book="", title="", text="", marks=()):
+    text = str(text)
+    if len(text) > CONSPECT_LIMIT:
+        raise ValueError("Конспект слишком длинный. Разделите его на два.")
+    section, now = lib(data), now_iso()
+    name = str(title or "").strip()[:200] or (section["items"].get(book) or {}).get("title") or "Без названия"
+    conspect = next((c for c in section["conspects"] if c["id"] == conspect_id), None) if conspect_id else None
+    if conspect is None:
+        conspect = {"id": _new_id("k"), "book": str(book or ""), "title": name, "text": text, "marks": [],
+                    "created": now, "updated": now}
+        section["conspects"].append(conspect)
+    kept = conspect.get("marks") if isinstance(conspect.get("marks"), list) else []
+    conspect.update({"title": name, "text": text, "updated": now, "marks": list(dict.fromkeys([*kept, *marks]))})
+    return conspect
+
+
+def fresh_marks(item, conspect):
+    have = set((conspect or {}).get("marks") or [])
+    return [m for m in book_marks(item) if m.get("id") not in have]
+
+
+def collect_marks(data, book_id, conspect_id="", names=()):
+    """Add the highlights and notes made since the last time to the end; the text already there is never changed."""
+    item = lib(data)["items"][book_id]
+    have = next((c for c in lib(data)["conspects"] if c["id"] == conspect_id), None) if conspect_id else None
+    marks = fresh_marks(item, have)
+    if not marks:
+        return have
+    if have:
+        head = have["text"].rstrip()
+    else:
+        authors = ", ".join(item.get("authors") or [])
+        head = f"# {item['title']}" + (f"\n\n{authors}" if authors else "")
+    text = head + ("\n\n" if head else "") + marks_to_text(item, marks, names) + "\n"
+    return save_conspect(data, conspect_id, book_id, (have or {}).get("title") or item["title"], text,
+                         [m["id"] for m in marks])
+
+
+def delete_conspect(data, conspect_id):
+    section = lib(data)
+    section["conspects"] = [c for c in section["conspects"] if c["id"] != conspect_id]
+
+
+# ---------------------------------------------------------------- search
+
+def fold(text):
+    return str(text or "").lower().replace("ё", "е")
+
+
+def _has_all(text, words):
+    text = fold(text)
+    return all(w in text for w in words)
+
+
+def search_library(data, query):
+    """Own books, conspects, highlights and notes that hold every word of the query."""
+    words, section = fold(query).split(), lib(data)
+    if not words:
+        return {"books": [], "conspects": [], "marks": []}
+    names = {c["id"]: c.get("name", "") for c in section["collections"]}
+    return {
+        "books": [i for i in section["items"].values() if _has_all(" ".join(
+            [i.get("title") or "", *(i.get("authors") or []), *(names.get(c, "") for c in i.get("collections") or [])]),
+            words)],
+        "conspects": [c for c in conspects_of(data) if _has_all(f"{c.get('title')} {c['text']}", words)],
+        "marks": [m for m in all_notes(data) if _has_all(f"{m[1].get('text')} {m[1].get('note') or ''}", words)],
+    }
+
+
+def snippet(text, query, room=60):
+    """The text around the first word of the query: (before, hit, after)."""
+    text = " ".join(str(text or "").split())
+    folded = fold(text)
+    found = sorted((folded.find(w), len(w)) for w in fold(query).split() if w in folded)
+    if not found:
+        return text[:room * 2], "", "…" if len(text) > room * 2 else ""
+    at, size = found[0]
+    start, end = max(0, at - room), at + size + room
+    return ("…" if start else "") + text[start:at], text[at:at + size], text[at + size:end] + ("…" if end < len(text) else "")
+
+
+def search_text(chapters, query, limit=5):
+    """Places in a book's text (a list of block texts per chapter). A paragraph has to hold every word."""
+    words, count, hits = fold(query).split(), 0, []
+    if words:
+        for ci, blocks in enumerate(chapters):
+            for bi, text in enumerate(blocks):
+                if text and _has_all(text, words):
+                    count += 1
+                    if count <= limit:
+                        before, hit, after = snippet(text, query)
+                        hits.append({"chapter": ci, "block": bi, "before": before, "hit": hit, "after": after})
+    return {"count": count, "hits": hits}
 
 
 # ------------------------------------------------------------------ timer

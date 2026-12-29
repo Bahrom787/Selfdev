@@ -1,7 +1,7 @@
 """«Книги»: the e-library of SelfDev (desktop and mobile, Flet).
 
 Tabs: «Обзор» (continue reading, goal, book of the day, recommendations),
-«Каталог» (search across five free sources), «Моя полка» (shelves, files,
+«Каталог» (search across six free sources), «Моя полка» (shelves, files,
 notes, collections, history, the old manual list) and «Статистика»
 (time, goal, streak, calendar, reminder and interests). Network and file work
 runs in worker threads so the window never freezes.
@@ -25,8 +25,8 @@ from library import catalog, files, formats, net, reading, recommend
 from library import categories as cats
 from pages.books import BooksPage
 from pages.library_ui import (
-    access_badge, authors_text, book_card, book_row, close_dialog, cover, launch, open_with_system, page_of,
-    pill, run_bg, shelf_strip, show_dialog, skeleton_card, toast,
+    authors_text, book_card, book_row, close_dialog, cover, launch, open_with_system, page_of,
+    pill, rights_badge, run_bg, shelf_strip, show_dialog, skeleton_card, toast,
 )
 from pages.reader import ReaderView
 from storage import load, save
@@ -375,9 +375,9 @@ class LibraryPage(ft.Column):
                            + [ft.DropdownOption(key=k, text=v) for k, v in catalog.LANGUAGE_LABELS.items()],
                            on_select=lambda e: self._set_filter("cat_lang", "" if e.control.value == "all"
                                                                 else e.control.value))
-        access = ft.Dropdown(label="Доступ", value=self.cat_access or "all", width=230, dense=True,
-                             options=[ft.DropdownOption(key="all", text="Любой доступ")]
-                             + [ft.DropdownOption(key=k, text=v) for k, v in catalog.ACCESS_LABELS.items()],
+        access = ft.Dropdown(label="Права", value=self.cat_access or "all", width=250, dense=True,
+                             options=[ft.DropdownOption(key="all", text="Все открытые книги")]
+                             + [ft.DropdownOption(key=k, text=v) for k, v in catalog.RIGHTS_GROUPS.items()],
                              on_select=lambda e: self._set_filter("cat_access", "" if e.control.value == "all"
                                                                   else e.control.value))
         sources = ft.Row([pill(catalog.SOURCE_LABELS[s], s in self.cat_sources,
@@ -387,7 +387,7 @@ class LibraryPage(ft.Column):
                                           ui.muted("Источники", 12), sources], spacing=8),
                                visible=self.filters_visible, padding=12, border_radius=ui.RADIUS,
                                border=ft.Border.all(1, ui.OUTLINE))
-        filter_button = ft.IconButton(ft.Icons.TUNE, tooltip="Фильтры: язык, доступ, источники",
+        filter_button = ft.IconButton(ft.Icons.TUNE, tooltip="Фильтры: язык, права, источники",
                                       on_click=lambda e: self.toggle_filters(),
                                       icon_color=ui.PRIMARY if self.filters_visible else ui.MUTED)
         self.render_grid(update=False)
@@ -401,7 +401,7 @@ class LibraryPage(ft.Column):
         age = reading.prefs(data).get("age", "adult")
         items = self.results
         if self.cat_access:
-            items = [r for r in items if r["access"] == self.cat_access]
+            items = [r for r in items if (catalog.rights_of(r) or {}).get("group") == self.cat_access]
         if age != "adult":
             items = [r for r in items if recommend.age_ok(r, age)]
         return items
@@ -518,7 +518,7 @@ class LibraryPage(ft.Column):
         owned = item is not None
         readable = rec.get("local") or catalog.is_readable(rec) or files.find(rec["id"]) is not None
         downloadable = not rec.get("local") and rec.get("access") == "full" and bool(rec.get("formats"))
-        meta = [access_badge(rec.get("access", "none")),
+        meta = [rights_badge(rec),
                 ui.chip(catalog.SOURCE_LABELS.get(rec.get("source"), rec.get("source") or ""), ui.MUTED)]
         if rec.get("lang"):
             meta.append(ui.chip(catalog.LANGUAGE_LABELS.get(rec["lang"], rec["lang"].upper()), ui.MUTED))
@@ -595,6 +595,11 @@ class LibraryPage(ft.Column):
             extra.append(ui.muted("Также есть в: " + ", ".join(
                 f"{catalog.SOURCE_LABELS.get(s['source'], s['source'])} ({catalog.access_label(s.get('access'))})"
                 for s in others), 12))
+        rights = None if rec.get("local") else catalog.rights_of(rec)
+        if rights:
+            extra.append(ui.muted(rights["note"], 12))
+            if rights.get("url"):
+                extra.append(ui.quiet_button("Текст лицензии", lambda e: launch(self, rights["url"]), ft.Icons.OPEN_IN_NEW))
         if rec.get("access") in ("borrow", "partial", "none") and not rec.get("local"):
             extra.append(ui.muted("Книга защищена правами: читать её можно только на сайте источника на его условиях.",
                                   12))
@@ -712,7 +717,7 @@ class LibraryPage(ft.Column):
 
     # ------------------------------------------------------- files, reading
     def _formats_to_try(self, rec):
-        order = ["html", "epub", "txt", "fb2", "pdf"] if rec.get("source") == "wikisource" else catalog.FORMATS
+        order = ["html", "epub", "txt", "fb2", "pdf"] if rec.get("source") in catalog.WIKI else catalog.FORMATS
         available = rec.get("formats") or {}
         out = [k for k in order if available.get(k)]
         if not _pypdf_available():
@@ -724,7 +729,10 @@ class LibraryPage(ft.Column):
         last = None
         for kind in self._formats_to_try(rec):
             try:
-                data = files.download(rec["formats"][kind])
+                if kind == "html" and rec.get("source") in catalog.WIKI:
+                    data = catalog.fetch_wiki(rec)
+                else:
+                    data = files.download(rec["formats"][kind])
                 return data, formats.file_kind(data)
             except (net.FetchError, formats.BookFormatError) as error:
                 last = error

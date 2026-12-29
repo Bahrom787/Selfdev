@@ -21,14 +21,16 @@ AFTER_SAVE = []  # callbacks run after each successful save (the web build persi
 EXPORT_APP = "SelfDev"
 EXPORT_FORMAT = 1
 
-LIBRARY_SOURCES = ["gutenberg", "openlibrary", "google", "wikisource", "standardebooks"]
+LIBRARY_SOURCES = ["gutenberg", "openlibrary", "google", "wikisource", "wikibooks", "standardebooks"]
 
 # The e-library section (docs/library.md, section 1). Shared with the web build.
+LIBRARY_VERSION = 2  # 2: Wikibooks joined the sources, conspects appeared
 LIBRARY_DEFAULT = {
-    "version": 1,
+    "version": LIBRARY_VERSION,
     "goal_minutes": 20,
     "items": {},
     "collections": [],
+    "conspects": [],
     "days": {},
     "sessions": [],
     "book_of_day": None,
@@ -127,9 +129,9 @@ def _validate_library(lib):
         goal = lib["goal_minutes"]
         if not _is_number(goal) or not 1 <= goal <= 600:
             raise InvalidData("Цель чтения должна быть от 1 до 600 минут")
-    for key in ("collections",):
+    for key, name in (("collections", "Коллекции библиотеки"), ("conspects", "Конспекты")):
         if key in lib and not isinstance(lib[key], list):
-            raise InvalidData("Коллекции библиотеки записаны в неверном формате")
+            raise InvalidData(f"{name} записаны в неверном формате")
     if "prefs" in lib and not isinstance(lib["prefs"], dict):
         raise InvalidData("Настройки библиотеки записаны в неверном формате")
 
@@ -146,7 +148,15 @@ def _fill(target, defaults):
 
 def library_defaults(lib):
     """Complete a library section from an older copy without touching what is there."""
+    # A library kept from an earlier version: nothing is rewritten, the new source is switched on once.
+    if lib and (not _is_number(lib.get("version")) or lib["version"] < 2):
+        sources = lib["prefs"].get("sources") if isinstance(lib.get("prefs"), dict) else None
+        if isinstance(sources, list) and "wikibooks" not in sources:
+            sources.append("wikibooks")
+        lib["version"] = LIBRARY_VERSION
     _fill(lib, LIBRARY_DEFAULT)
+    lib["conspects"] = [c for c in lib["conspects"] if isinstance(c, dict) and isinstance(c.get("id"), str)
+                        and isinstance(c.get("text"), str)]
     if not isinstance(lib.get("book_of_day"), (dict, type(None))):
         lib["book_of_day"] = None
     lib["collections"] = [c for c in lib["collections"] if isinstance(c, dict) and isinstance(c.get("id"), str)]
@@ -161,9 +171,27 @@ def _with_defaults(data):
     return data
 
 
+def _set_aside_library(data):
+    """Until December 2026 nothing checked the library section, so a damaged one can be stored. It must not take the
+    diary and the tasks down with it: it moves aside, whole, and the library starts empty."""
+    if isinstance(data, dict) and "library" in data:
+        try:
+            _validate_library(data["library"])
+        except InvalidData:
+            kept = data.get("library_damaged")
+            data["library_damaged"] = (kept if isinstance(kept, list) else []) + [data.pop("library")]
+            return True
+    return False
+
+
 def _read(path):
+    global LAST_PROBLEM
     with open(path, "r", encoding="utf-8") as f:
-        return _with_defaults(validate(json.load(f)))
+        data = json.load(f)
+    if _set_aside_library(data):
+        LAST_PROBLEM = {"kind": "library", "corrupt_copy": None,
+                        "message": "Раздел библиотеки был повреждён. Он отложен целиком, остальные записи на месте."}
+    return _with_defaults(validate(data))
 
 
 def _keep_corrupt_copy():

@@ -101,7 +101,7 @@ function mountReader(item, kind, parts) {
   parts.stage.addEventListener("touchend", (e) => {
     if (sx == null) return;
     const dx = e.changedTouches[0].clientX - sx, dy = Math.abs(e.changedTouches[0].clientY - sy);
-    if ((rprefs().mode === "paged" || RD.kind === "pdf") && Math.abs(dx) > 50 && dy < 60 && !hasSelection()) turn(dx < 0 ? 1 : -1);
+    if ((rprefs().mode === "paged" || RD.kind === "pdf") && Math.abs(dx) > 50 && dy < 60 && !hasSelection() && !(RD.kind === "pdf" && parts.viewport.scrollWidth > parts.viewport.clientWidth + 4)) turn(dx < 0 ? 1 : -1);
     sx = null;
   }, { passive: true });
   parts.viewport.addEventListener("click", (e) => {
@@ -206,7 +206,7 @@ function applyLook() {
   const el = RD.el;
   el.className = `reader theme-${p.theme} font-${p.font} mode-${p.mode} kind-${RD.kind}${el.classList.contains("chrome-off") ? " chrome-off" : ""}`;
   el.style.setProperty("--r-size", `${p.size}px`);
-  el.style.setProperty("--r-line", String(p.line));
+  el.style.setProperty("--r-leading", String(p.line));
   el.style.setProperty("--r-width", `${p.width}px`);
 }
 function measure() {
@@ -333,23 +333,30 @@ function goTo(chapter, block, flash = false) {
 }
 
 /* ================================================================ highlights & notes */
+/** Where the marks of a chapter live on screen: the text of the open chapter, or the text layer of a PDF page. */
+const markRoot = (chapter) => (RD.kind === "pdf" ? RD.viewport.querySelector(`.pdf-slot[data-p="${chapter + 1}"] .textLayer`)?.parentElement : chapter === RD.chapter ? RD.article : null);
 const hasSelection = () => { const s = getSelection(); return s && !s.isCollapsed && String(s).trim().length > 0; };
 function offsetIn(block, node, offset) { const r = document.createRange(); r.setStart(block, 0); r.setEnd(node, offset); return r.toString().length; }
 function selectionInfo() {
   const sel = getSelection();
-  if (!sel || sel.isCollapsed || !RD || RD.kind !== "text") return null;
+  if (!sel || sel.isCollapsed || !RD) return null;
   const range = sel.getRangeAt(0);
   const b1 = (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement)?.closest("[data-b]");
   const b2 = (range.endContainer.nodeType === 1 ? range.endContainer : range.endContainer.parentElement)?.closest("[data-b]");
-  if (!b1 || !b2 || !RD.article.contains(b1)) return null;
-  const text = String(sel).trim();
+  if (!b1 || !RD.viewport.contains(b1)) return null;
+  const pdf = RD.kind === "pdf", start = offsetIn(b1, range.startContainer, range.startOffset);
+  // A PDF selection that runs onto the next page is kept up to the end of its first page.
+  const whole = b2 && (!pdf || b2 === b1);
+  if (!whole && !pdf) return null;
+  const end = whole ? offsetIn(b2, range.endContainer, range.endOffset) : b1.textContent.length;
+  const text = (pdf ? b1.textContent.slice(start, end).replace(/\s+/g, " ") : String(sel)).trim();
   if (!text) return null;
-  return { chapter: RD.chapter, block: Number(b1.dataset.b), start: offsetIn(b1, range.startContainer, range.startOffset), end_block: Number(b2.dataset.b), end: offsetIn(b2, range.endContainer, range.endOffset), text: text.slice(0, 2000) };
+  return { chapter: pdf ? Number(b1.closest(".pdf-slot").dataset.p) - 1 : RD.chapter, block: Number(b1.dataset.b), start, end_block: pdf ? 0 : Number(b2.dataset.b), end, text: text.slice(0, 2000) };
 }
 /** Wraps the text between two (block, offset) points in <mark>. */
-function wrapMarks(b1, o1, b2, o2, attrs) {
+function wrapMarks(b1, o1, b2, o2, attrs, root = RD.article) {
   for (let b = b1; b <= b2; b++) {
-    const el = blockEl(b);
+    const el = root?.querySelector(`[data-b="${b}"]`);
     if (!el) continue;
     const from = b === b1 ? o1 : 0, to = b === b2 ? o2 : Infinity;
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -371,13 +378,13 @@ function wrapMarks(b1, o1, b2, o2, attrs) {
     }
   }
 }
-function applyMarks() {
+function applyMarks(chapter = RD.chapter, root = RD.article) {
   const it = libData().items[RD.item.id];
   if (!it) return;
-  for (const m of it.highlights.filter((x) => x.chapter === RD.chapter)) {
-    try { wrapMarks(m.block, m.start, m.end_block ?? m.block, m.end, { "data-h": m.id, class: `hl hl-${m.color || "yellow"}${m.note ? " has-note" : ""}` }); } catch (_) { /* text changed */ }
+  for (const m of it.highlights.filter((x) => x.chapter === chapter)) {
+    try { wrapMarks(m.block, m.start, m.end_block ?? m.block, m.end, { "data-h": m.id, class: `hl hl-${m.color || "yellow"}${m.note ? " has-note" : ""}` }, root); } catch (_) { /* text changed */ }
   }
-  for (const n of it.notes.filter((x) => x.chapter === RD.chapter)) blockEl(n.block)?.classList.add("r-noted");
+  if (RD.kind === "text") for (const n of it.notes.filter((x) => x.chapter === RD.chapter)) blockEl(n.block)?.classList.add("r-noted");
 }
 function setupSelection() {
   const bar = h("div", { class: "r-selbar", hidden: true, role: "toolbar", "aria-label": "Действия с выделенным" },
@@ -392,7 +399,7 @@ function setupSelection() {
   const place = () => {
     if (!RD) return;
     const s = getSelection();
-    if (!s || s.isCollapsed || !RD.article.contains(s.anchorNode)) { bar.hidden = true; return; }
+    if (!s || s.isCollapsed || !RD.viewport.contains(s.anchorNode)) { bar.hidden = true; return; }
     const r = s.getRangeAt(0).getBoundingClientRect();
     bar.hidden = false;
     const bw = bar.offsetWidth || 320;
@@ -411,10 +418,14 @@ function addHighlightFromSelection(color, note = "") {
   let mark;
   update((d) => { mark = LC.addHighlight(d, RD.item.id, { ...s, color, note }); });
   clearSelection();
-  wrapMarks(mark.block, mark.start, mark.end_block, mark.end, { "data-h": mark.id, class: `hl hl-${color}${note ? " has-note" : ""}` });
+  wrapMarks(mark.block, mark.start, mark.end_block, mark.end, { "data-h": mark.id, class: `hl hl-${color}${note ? " has-note" : ""}` }, markRoot(mark.chapter));
   return mark;
 }
-function rerenderChapter() { const b = visibleBlock(); showChapter(RD.chapter, b); }
+function rerenderChapter() {
+  if (RD.kind === "pdf") { for (const slot of RD.viewport.querySelectorAll(".pdf-slot[data-done]")) { delete slot.dataset.done; pdfRender(Number(slot.dataset.p), slot); } return; }
+  const b = visibleBlock();
+  showChapter(RD.chapter, b);
+}
 function highlightDialog(id) {
   const it = libData().items[RD.item.id], m = it.highlights.find((x) => x.id === id);
   if (!m) return;
@@ -483,7 +494,7 @@ function tocDialog(tab = "toc") {
   } else {
     const all = [...it.highlights.map((m) => ({ m, kind: "highlights" })), ...it.notes.map((m) => ({ m, kind: "notes" }))].sort((a, b) => a.m.chapter - b.m.chapter || a.m.block - b.m.block);
     list = all.length ? all.map(({ m, kind }) => row(kind === "notes" ? m.text : m.text.slice(0, 160), kind === "highlights" && m.note ? m.note.slice(0, 120) : (RD.kind === "pdf" ? `Страница ${m.chapter + 1}` : `Глава ${m.chapter + 1}`), () => goTo(m.chapter, m.block, true),
-      iconBtn("trash", "Удалить", () => { update((d) => LC.removeMark(d, RD.item.id, kind, m.id)); tocDialog("notes"); if (RD.kind === "text") rerenderChapter(); }, true)))
+      iconBtn("trash", "Удалить", () => { update((d) => LC.removeMark(d, RD.item.id, kind, m.id)); tocDialog("notes"); rerenderChapter(); }, true)))
       : [h("p", { class: "muted" }, "Выдели текст, чтобы сделать выделение или заметку")];
   }
   openDialog(RD.item.title, h("div", { class: "stack" }, tabs, h("div", { class: "list tight toc-list" }, list)), [
@@ -538,7 +549,7 @@ function settingsDialog() {
     range(isPdf ? "Масштаб" : "Размер шрифта", 14, 32, 1, p.size, (v) => (isPdf ? `${Math.round((v / 18) * 100)}%` : `${v}px`), (v) => set((r) => { r.size = v; })),
     !isPdf && range("Межстрочный интервал", 1.2, 2.2, 0.1, p.line, (v) => v.toFixed(1), (v) => set((r) => { r.line = Math.round(v * 10) / 10; })),
     !isPdf && range("Ширина текста", 420, 960, 20, p.width, (v) => `${v}px`, (v) => set((r) => { r.width = v; })),
-    isPdf ? h("p", { class: "muted small", style: { margin: 0 } }, "В PDF нельзя менять шрифт и выделять текст: страница показывается как картинка. Закладки, заметки к странице, поиск и чтение вслух работают.") : null),
+    isPdf ? h("p", { class: "muted small", style: { margin: 0 } }, "В PDF шрифт задан самой страницей, меняется только масштаб. Если в файле есть текст, а не скан, его можно выделять.") : null),
     [btn("Готово", closeDialog)]);
 }
 function moreDialog() {
@@ -547,6 +558,7 @@ function moreDialog() {
   openDialog("Ещё", h("div", { class: "list tight" },
     h("button", { type: "button", class: "item compact toc-link", onclick: () => { closeDialog(); ttsStart(); } }, icon("sound"), "Читать вслух"),
     h("button", { type: "button", class: "item compact toc-link", onclick: () => { closeDialog(); noteDialog(null); } }, icon("note"), "Заметка к этому месту"),
+    h("button", { type: "button", class: "item compact toc-link", onclick: () => readerConspectDialog() }, icon("diary"), "Конспект книги"),
     fsOk && h("button", { type: "button", class: "item compact toc-link", onclick: () => { closeDialog(); (document.fullscreenElement ? document.exitFullscreen() : RD.el.requestFullscreen()).catch(() => toast("Полноэкранный режим недоступен", false)); } }, icon("expand"), document.fullscreenElement ? "Выйти из полноэкранного режима" : "Во весь экран"),
     h("button", { type: "button", class: "item compact toc-link", onclick: () => { RD.el.classList.add("chrome-off"); closeDialog(); } }, icon("motion"), "Скрыть панели (вернуть: коснись центра страницы)"),
     !it.local && !it.downloaded && h("button", { type: "button", class: "item compact toc-link", onclick: () => { closeDialog(); downloadForOffline(it); } }, icon("download"), "Скачать для чтения без интернета"),
@@ -670,6 +682,8 @@ async function startPdf(item, bytes, at) {
   const start = (at && (at.page || (at.chapter != null ? at.chapter + 1 : 0))) || (item.position && item.position.page) || 1;
   RD.pageNo = Math.max(1, Math.min(start, pdf.numPages));
   RD.outline = [];
+  parts.viewport.addEventListener("click", onBookClick);
+  setupSelection();
   pdf.getOutline().then(async (outline) => {
     const flat = [];
     const walk = async (nodes, level) => { for (const n of nodes || []) {
@@ -725,10 +739,28 @@ async function pdfRender(n, slot) {
   canvas.style.width = `${Math.floor(base.width * css)}px`;
   slot.replaceChildren(canvas);
   slot.style.aspectRatio = `${base.width} / ${base.height}`;
+  slot.style.width = canvas.style.width;
   await page.render({ canvasContext: canvas.getContext("2d"), viewport: view }).promise.catch(() => {});
+  if (!RD || !canvas.isConnected) return;
+  await pdfTextLayer(page, n, slot, Math.floor(base.width * css) / base.width);
+  if (!RD) return;
   // Keep memory in check on phones: drop canvases far from the current page.
   RD.canvases.set(n, slot);
   for (const [k, s] of RD.canvases) if (Math.abs(k - RD.pageNo) > 6) { s.replaceChildren(); delete s.dataset.done; RD.canvases.delete(k); }
+}
+/** Invisible text over the picture of the page, so that it can be selected and highlighted. */
+async function pdfTextLayer(page, n, slot, scale) {
+  const layer = h("div", { class: "textLayer", "data-b": 0 });
+  slot.style.setProperty("--scale-factor", String(scale));
+  try {
+    const content = await page.getTextContent();
+    if (!content.items.length) return; // a scan: there is nothing to select
+    await new pdfjsLib.TextLayer({ textContentSource: content, container: layer, viewport: page.getViewport({ scale }) }).render();
+  } catch (_) { return; }
+  if (!RD || Number(slot.dataset.p) !== n || !slot.isConnected) return;
+  slot.querySelector(".textLayer")?.remove();
+  slot.append(layer);
+  applyMarks(n - 1, slot);
 }
 function pdfGo(n) {
   if (!RD) return;

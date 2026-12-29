@@ -1,13 +1,12 @@
 name: Book sources check
 
-# Shows what the catalog sources answer the published site (status, speed, CORS).
+# Asks the real sources: the built-in shelf exists, and what each source answers a browser (status, speed, CORS).
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
+  pull_request:
     paths:
       - web/library-core.js
-      - scripts/check_sources.js
+      - scripts/check_catalog.js
       - .github/workflows/sources.yml
 
 permissions:
@@ -16,10 +15,11 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: lts/*
       - name: Ask each source
-        run: node scripts/check_sources.js
+        run: node scripts/check_catalog.js

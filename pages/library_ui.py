@@ -123,6 +123,17 @@ def pill(text, selected=False, on_click=None, icon=None, data=None):
 ACCESS_COLORS = {"full": ui.PRIMARY, "partial": ui.ACCENT, "borrow": ft.Colors.TERTIARY, "none": ui.MUTED}
 
 
+def rights_badge(rec):
+    """What may be done with the book; for books saved before rights were recorded, how it can be read."""
+    if rec.get("local"):
+        return ui.chip("Мой файл", ui.MUTED)
+    rights = catalog.rights_of(rec)
+    if rights:
+        return ui.chip("Открытая лицензия" if rights["group"] == "open" else rights["label"],
+                       ft.Colors.TERTIARY if rights["group"] == "open" else ui.PRIMARY)
+    return access_badge(rec.get("access", "none"))
+
+
 def access_badge(access):
     return ui.chip(catalog.access_label(access), ACCESS_COLORS.get(access, ui.MUTED))
 
@@ -179,7 +190,7 @@ def book_card(rec, on_open, width=None, progress=None):
         lang = (rec.get("lang") or "").upper()
         meta.append(ft.Row([
             ft.Container(width=8, height=8, border_radius=4, bgcolor=dot),
-            ui.muted(catalog.access_label(rec.get("access")), 10, expand=True, max_lines=1,
+            ui.muted((catalog.rights_of(rec) or {}).get("label") or catalog.access_label(rec.get("access")), 10, expand=True, max_lines=1,
                      overflow=ft.TextOverflow.ELLIPSIS),
             ui.muted(lang, 10),
         ], spacing=5, vertical_alignment=ft.CrossAxisAlignment.CENTER))

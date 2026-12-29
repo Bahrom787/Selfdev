@@ -58,7 +58,7 @@ const CACHE_HOURS = 24;
 
 function hostOf(url) { try { return new URL(url).host; } catch (_) { return ""; } }
 async function waitTurn(host) {
-  const gap = HOST_GAP[host] ?? (host.endsWith("wikisource.org") ? 250 : 500);
+  const gap = HOST_GAP[host] ?? (/\.(wikisource|wikibooks)\.org$/.test(host) ? 250 : 500);
   const prev = hostQueue[host] || Promise.resolve();
   let release;
   const mine = new Promise((r) => (release = r));
@@ -152,11 +152,11 @@ async function searchCatalog({ query = "", category = "", languages = [], page =
   if (on("openlibrary") && ol) jobs.push(["openlibrary", libFetch(ol).then((raw) => ({ items: LC.normalizeOpenlibrary(raw, languages), more: LC.openlibraryMore(raw, page) }))]);
   const gb = LC.googleUrl(query, page, category, languages, sort);
   if (on("google") && gb) jobs.push(["google", libFetch(gb).then((raw) => { const items = LC.normalizeGoogle(raw); return { items, more: LC.googleMore(raw, page, items.length) }; })]);
-  const wsWords = category && LC.CAT[category] ? LC.CAT[category].wikisource : null;
-  if (on("wikisource")) {
-    for (const lang of languages.filter((l) => LC.WIKISOURCE_LANGS.has(l)).slice(0, 2)) {
-      const q = query || (wsWords && (wsWords[lang] || wsWords.en));
-      if (q) jobs.push(["wikisource", libFetch(LC.wikisourceUrl(lang, q, page)).then((raw) => ({ items: LC.normalizeWikisource(raw, lang), more: !!raw?.continue }))]);
+  const wikiWords = category && LC.CAT[category] ? LC.CAT[category].wikisource : null;
+  for (const site of Object.keys(LC.WIKI).filter(on)) {
+    for (const lang of (languages.length ? languages : ["ru", "en"]).filter((l) => LC.WIKI[site].langs.has(l)).slice(0, 2)) {
+      const q = query || (wikiWords && (wikiWords[lang] || wikiWords.en));
+      if (q) jobs.push([site, libFetch(LC.wikiSearchUrl(site, lang, q, page)).then((raw) => ({ items: LC.normalizeWiki(site, raw, lang), more: !!raw?.continue }))]);
     }
   }
   if (on("standardebooks") && page === 1 && (!languages.length || languages.includes("en"))) {
@@ -172,7 +172,9 @@ async function searchCatalog({ query = "", category = "", languages = [], page =
     if (s.status === "fulfilled") { lists.push(s.value.items); more = more || s.value.more; }
     else errors.push(`${LC.SOURCE_LABELS[jobs[i][0]]}: ${s.reason?.message || "не ответил"}`);
   });
-  let items = LC.merge(LC.interleave(lists));
+  // The built-in shelf needs no network, so a search shows something even while the sources are silent.
+  const starter = page === 1 ? LC.starterShelf().filter((r) => sources.includes(r.source) && LC.matches(r, query) && (!category || r.categories.includes(category))) : [];
+  let items = LC.merge([...starter, ...LC.interleave(lists)]).filter(LC.isOpen);
   if (languages.length) items = items.filter((r) => !r.lang || languages.includes(r.lang));
   const age = prefs().age;
   items = items.filter((r) => LC.ageOk(r, age));
@@ -208,17 +210,19 @@ async function reconcileDownloads() {
 /** Fetches a readable file for a record: tries each format the source offers. Returns {bytes, format, html?}. */
 // Hosts checked to send book files without a CORS header: a page on another site (SelfDev on
 // GitHub Pages) can link to these files but can't read them. The user downloads such a file and adds it.
-const FILE_NO_CORS = /(^|\.)(gutenberg\.org|archive\.org|standardebooks\.org)$/;
+const FILE_NO_CORS = /(^|\.)(gutenberg\.org|archive\.org|standardebooks\.org|google\.com|googleapis\.com|googleusercontent\.com)$/;
 const fileBlocked = (url) => { try { return FILE_NO_CORS.test(new URL(url).hostname); } catch (_) { return true; } };
+/** Opens inside SelfDev with one press; the other open books take one more step at the source. */
+const opensHere = (rec) => LC.isWiki(rec) || !!rec.local || Object.values(rec.formats || {}).some((url) => url && !fileBlocked(url));
 async function downloadBook(rec, onProgress) {
-  const order = rec.source === "wikisource" ? ["html", "epub"] : ["epub", "fb2", "txt", "html", "pdf"];
+  const order = LC.isWiki(rec) ? ["html", "epub"] : ["epub", "fb2", "txt", "html", "pdf"];
   const errors = [];
   for (const fmt of order) {
     const url = rec.formats && rec.formats[fmt];
     if (!url) continue;
-    if (rec.source !== "wikisource" && fileBlocked(url)) { errors.push(new LibError("Сайт источника не разрешает браузеру скачивать файл для другого сайта", "blocked")); continue; }
+    if (!LC.isWiki(rec) && fileBlocked(url)) { errors.push(new LibError("Сайт источника не разрешает браузеру скачивать файл для другого сайта", "blocked")); continue; }
     try {
-      if (rec.source === "wikisource" && fmt === "html") return { format: "html", bytes: new TextEncoder().encode(await wikisourceHtml(rec, onProgress)) };
+      if (LC.isWiki(rec) && fmt === "html") return { format: "html", bytes: new TextEncoder().encode(await wikiHtml(rec, onProgress)) };
       const bytes = await libFetch(url, { type: "bytes", onProgress });
       if (fmt === "html" || fmt === "txt") { const kind = LF.sniff(bytes, "x." + fmt); if (kind !== "html" && kind !== "txt") throw new LibError("Источник прислал не текст книги"); }
       return { format: fmt, bytes };
@@ -227,23 +231,57 @@ async function downloadBook(rec, onProgress) {
   const blocked = errors.find((e) => e.kind === "blocked");
   throw errors.find((e) => e.kind === "offline") || blocked || errors[0] || new LibError("У этой книги нет файла, который можно открыть");
 }
-/** A Wikisource work: the page itself, or its chapters when the page is a table of contents. */
-async function wikisourceHtml(rec, onProgress) {
-  const [, lang, ...rest] = rec.id.split(":");
-  const title = rest.join(":");
-  const page = await libFetch(LC.wikisourceParseUrl(lang, title));
-  if (!page?.parse) throw new LibError("Викитека не нашла эту страницу");
-  const html = page.parse.text || "";
-  const subs = (page.parse.links || []).filter((l) => l.ns === 0 && l.exists !== false && String(l.title).startsWith(title + "/")).map((l) => l.title);
-  const textLen = html.replace(/<[^>]*>/g, "").length;
-  if (!subs.length || textLen > 6000) return `<h1>${LF.esc(rec.title)}</h1>` + html;
-  const parts = [`<h1>${LF.esc(rec.title)}</h1>`];
-  const list = [...new Set(subs)].slice(0, 60);
-  for (let i = 0; i < list.length; i++) {
-    onProgress && onProgress(i + 1, list.length, true);
-    try { const p = await libFetch(LC.wikisourceParseUrl(lang, list[i])); parts.push(`<h2>${LF.esc(list[i].slice(title.length + 1))}</h2>` + (p?.parse?.text || "")); }
-    catch (e) { if (e.kind === "offline") throw e; }
+const WIKI_PAGES = 400; // a very long book stops here and says so
+/** Sub-pages of a wiki page in the order the page lists them. */
+function wikiChapters(html, base) {
+  const doc = new DOMParser().parseFromString(html, "text/html"), out = [];
+  for (const a of doc.querySelectorAll("a[href]")) {
+    if (a.classList.contains("new")) continue; // the chapter is not written yet
+    const m = a.getAttribute("href").match(/^(?:\/wiki\/|\.\/)([^?#]+)/);
+    if (!m) continue;
+    let title;
+    try { title = decodeURIComponent(m[1]).replace(/_/g, " "); } catch (_) { continue; }
+    if (title.startsWith(base + "/") && title.length > base.length + 1 && !out.includes(title)) out.push(title);
   }
+  return out;
+}
+/** A Wikisource or Wikibooks work: the page itself, or its chapters when the page is a table of contents. */
+async function wikiHtml(rec, onProgress) {
+  const [site, lang, ...rest] = rec.id.split(":");
+  const get = async (title) => {
+    const page = await libFetch(LC.wikiParseUrl(site, lang, title), { timeout: 30000 });
+    if (!page?.parse) throw new LibError("Источник не нашёл эту страницу", "http");
+    const html = page.parse.text || "";
+    return { title: page.parse.title || title, html, length: html.replace(/<style[\s\S]*?<\/style>|<[^>]*>/g, "").trim().length };
+  };
+  const top = await get(rest.join(":"));
+  const head = `<h1>${LF.esc(rec.title)}</h1>`;
+  const queue = wikiChapters(top.html, top.title);
+  // A long page with a few links to notes is the work itself; a textbook always keeps its text in chapters.
+  if (!queue.length || (site === "wikisource" && top.length > 6000)) return head + top.html;
+  const parts = [head], known = new Set(queue);
+  if (site === "wikibooks" && top.length > 400) parts.push(top.html);
+  let done = 0, failed = 0, cut = false;
+  while (queue.length) {
+    if (done >= WIKI_PAGES) { cut = true; break; }
+    const title = queue.shift();
+    onProgress && onProgress(++done, done + queue.length, true);
+    const name = LF.esc(title.slice(top.title.length + 1).split("/").join(" · "));
+    try {
+      const page = await get(title);
+      // A volume that only lists its chapters: they take its place.
+      const inner = page.length < 6000 ? wikiChapters(page.html, page.title).filter((t) => !known.has(t)) : [];
+      inner.forEach((t) => known.add(t));
+      queue.unshift(...inner);
+      if (inner.length < 2) parts.push(`<h2>${name}</h2>` + page.html);
+    } catch (e) {
+      if (e.kind === "offline" || e.kind === "rate") throw e;
+      failed++;
+      parts.push(`<h2>${name}</h2><p>Эта глава не загрузилась. Открой её на сайте источника или скачай книгу ещё раз.</p>`);
+    }
+  }
+  if (failed > done / 3) throw new LibError("Источник не отдал большую часть глав. Попробуй ещё раз позже.");
+  if (cut) parts.push(`<h2>Продолжение на сайте источника</h2><p>Загружены первые ${WIKI_PAGES} страниц этой книги.</p>`);
   return parts.join("\n");
 }
 async function fetchCover(url) {
@@ -271,6 +309,13 @@ function coverEl(rec, cls = "") {
 }
 const ACCESS_TONE = { full: "#15803D", partial: "#B45309", borrow: "#1D4ED8", none: "#64748B" };
 const langLabel = (l) => (l ? (LC.LANGUAGE_LABELS[l] || l.toUpperCase()) : "");
+const rightsOf = (rec) => LC.RIGHTS[rec.rights] || (LC.isWiki(rec) ? LC.RIGHTS[LC.WIKI[rec.source].rights] : null);
+/** What may be done with the book; for books saved before rights were recorded, how it can be read. */
+function rightsChip(rec) {
+  if (rec.local) return chip("Мой файл", "#64748B");
+  const rights = rightsOf(rec);
+  return rights ? chip(rights.group === "open" ? "Открытая лицензия" : rights.label, rights.group === "open" ? "#1D4ED8" : "#15803D") : chip(LC.ACCESS_LABELS[rec.access] || "", ACCESS_TONE[rec.access]);
+}
 function bookCard(rec, opts = {}) {
   const item = libData().items[rec.id];
   const progressValue = item && item.progress;
@@ -279,7 +324,7 @@ function bookCard(rec, opts = {}) {
     h("div", { class: "book-meta" },
       h("b", { class: "book-title" }, rec.title),
       rec.authors?.length ? h("span", { class: "book-author" }, rec.authors.slice(0, 2).join(", ")) : null,
-      !opts.small && h("div", { class: "book-tags" }, chip(LC.ACCESS_LABELS[rec.access] || "", ACCESS_TONE[rec.access]), rec.lang && h("span", { class: "muted small" }, langLabel(rec.lang)),
+      !opts.small && h("div", { class: "book-tags" }, rightsChip(rec), rec.lang && h("span", { class: "muted small" }, langLabel(rec.lang)),
         h("span", { class: "muted small" }, LC.SOURCE_LABELS[rec.source] || "")),
       progressValue ? progress(progressValue, "var(--primary)") : null));
 }
@@ -290,14 +335,15 @@ const shelfRow = (title, sub, nodes) => h("section", { class: "stack" }, h("div"
 function openBookDetail(rec0) {
   const d = libData();
   const item = d.items[rec0.id];
-  const rec = item ? { ...rec0, ...item } : rec0;
+  const rec = item ? { ...rec0, ...item, rights: item.rights || rec0.rights || "" } : rec0;
+  const rights = rec.local ? null : rightsOf(rec);
   const readable = LC.isReadable(rec) || rec.local;
   const where = (rec.sources && rec.sources.length ? rec.sources : [{ source: rec.source, url: rec.source_url, access: rec.access }]).filter((s) => LC.safeUrl(s.url));
   const body = h("div", { class: "stack" },
     h("div", { class: "row nowrap", style: { alignItems: "flex-start", gap: "14px" } }, coverEl(rec, "big"),
       h("div", { class: "stack tight grow" },
         rec.authors?.length ? h("b", null, rec.authors.join(", ")) : h("span", { class: "muted" }, "Автор не указан"),
-        h("div", { class: "book-tags" }, chip(LC.ACCESS_LABELS[rec.access] || "", ACCESS_TONE[rec.access])),
+        h("div", { class: "book-tags" }, rightsChip(rec), readable && !rec.local && opensHere(rec) ? chip("Открывается сразу", "#0F766E") : null),
         h("span", { class: "muted small" }, [rec.year, langLabel(rec.lang), LC.SOURCE_LABELS[rec.source]].filter(Boolean).join(" · ")),
         Object.keys(rec.formats || {}).length ? h("span", { class: "muted small" }, "Форматы: " + Object.keys(rec.formats).map((f) => LC.FORMAT_LABELS[f] || f).join(", ")) : null,
         (rec.categories || []).length ? h("div", { class: "book-tags" }, rec.categories.slice(0, 4).map((c) => LC.CAT[c] && h("span", { class: "tag" }, `${LC.CAT[c].icon} ${LC.CAT[c].label}`))) : null)),
@@ -307,6 +353,7 @@ function openBookDetail(rec0) {
         : rec.access === "partial" ? "Доступен только ознакомительный фрагмент на сайте источника."
           : rec.access === "full" ? "Источник не дал файла, который открывается в читалке. Её можно читать на сайте источника."
             : "Источник не открывает эту книгу для чтения. Здесь только описание."),
+    rights ? h("p", { class: "muted small", style: { margin: 0 } }, rights.note, rights.url ? [" ", h("a", { href: rights.url, target: "_blank", rel: "noopener noreferrer" }, "Текст лицензии")] : null) : null,
     where.length ? h("div", { class: "stack tight" }, h("span", { class: "muted small" }, "Где найдена:"),
       h("div", { class: "row" }, where.map((s) => h("a", { class: "src-link", href: LC.safeUrl(s.url), target: "_blank", rel: "noopener noreferrer" }, icon("external"), LC.SOURCE_LABELS[s.source] || s.source)))) : null,
     item && h("div", { class: "row" },
@@ -325,7 +372,7 @@ function openBookDetail(rec0) {
 }
 function removeFromLibrary(rec) {
   const it = libData().items[rec.id];
-  const extra = it && (it.notes.length || it.highlights.length) ? " Заметки и выделения в ней тоже удалятся." : "";
+  const extra = it && (it.notes.length || it.highlights.length) ? " Заметки и выделения в ней тоже удалятся, конспекты останутся." : "";
   if (!confirm(`Убрать «${rec.title}» из библиотеки?${extra}`)) return;
   update((d) => { delete LC.lib(d).items[rec.id]; });
   LibDB.del("files", rec.id).catch(() => {});
@@ -435,15 +482,16 @@ function uploadBook(target = null) {
 
 /* ================================================================ page */
 const libState = { tab: "home", shelf: "continue", query: "", category: "", lang: "", access: "", sort: "", results: [], page: 1, more: false, loading: false, errors: [], reqId: 0, searched: false, pool: [] };
-const LIB_TABS = [["home", "Обзор"], ["catalog", "Каталог"], ["shelf", "Моя полка"], ["stats", "Чтение"], ["files", "Загрузки"]];
-function refreshLibrary() { if (typeof current !== "undefined" && current === "books" && !readerOpen()) rerender(); }
+const LIB_TABS = [["home", "Обзор"], ["catalog", "Каталог"], ["shelf", "Моя полка"], ["conspects", "Конспекты"], ["search", "Поиск"], ["stats", "Чтение"], ["files", "Загрузки"]];
+function refreshLibrary() { if (typeof current !== "undefined" && ["books", "home"].includes(current) && !readerOpen()) rerender(); }
 
 function renderLibrary() {
   if (!libStarted) startLibrary();
   const tabs = h("div", { class: "seg", role: "tablist", "aria-label": "Разделы библиотеки" }, LIB_TABS.map(([id, label]) =>
-    h("button", { type: "button", role: "tab", "aria-selected": String(libState.tab === id), class: "seg-btn", onclick: () => { libState.tab = id; rerender(); } }, label)));
-  const view = { home: libHome, catalog: libCatalog, shelf: libShelf, stats: libStats, files: libFiles }[libState.tab] || libHome;
-  return h("div", { class: "view library" }, h("div", { class: "row between" }, head("Книги", "Библиотека, читалка и ежедневное чтение"),
+    h("button", { type: "button", role: "tab", "aria-selected": String(libState.tab === id), class: "seg-btn", onclick: () => { libState.tab = id; cState.open = null; rerender(); } }, label)));
+  const view = { home: libHome, catalog: libCatalog, shelf: libShelf, conspects: libConspects, search: libSearch, stats: libStats, files: libFiles }[libState.tab] || libHome;
+  setTimeout(() => tabs.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "center" }));
+  return h("div", { class: "view library" }, h("div", { class: "row between" }, head("Библиотека", "Свободные книги, свои файлы, конспекты и чтение каждый день"),
     btn("Загрузить книгу", uploadBook, { kind: "outline", icon: "upload" })), tabs, view());
 }
 
@@ -456,10 +504,10 @@ function goalCard(span = "s-6 m-6") {
     progress(ratio, "var(--primary)"),
     h("span", { class: "muted small" }, ratio >= 1 ? "Цель выполнена. Отличный день для чтения!" : "Время считается, только когда ты действительно читаешь"));
 }
-function continueCard() {
+function continueCard(span = "s-6 m-6") {
   const it = LC.shelfItems(load(), "continue")[0];
-  if (!it) return card("s-6 m-6", h("b", null, "Продолжить чтение"), h("p", { class: "muted", style: { margin: 0 } }, "Открой любую книгу, и она появится здесь."), h("div", null, btn("Найти книгу", () => { libState.tab = "catalog"; rerender(); }, { kind: "outline" })));
-  return card("s-6 m-6", h("b", null, "Продолжить чтение"), h("div", { class: "row nowrap" }, coverEl(it, "mini"),
+  if (!it) return card(span, h("b", null, "Продолжить чтение"), h("p", { class: "muted", style: { margin: 0 } }, "Открой любую книгу, и она появится здесь."), h("div", null, btn("Найти книгу", () => { libState.tab = "catalog"; if (current === "books") rerender(); else go("books"); }, { kind: "outline" })));
+  return card(span, h("b", null, "Продолжить чтение"), h("div", { class: "row nowrap" }, coverEl(it, "mini"),
     h("div", { class: "stack tight grow" }, h("b", null, it.title), h("span", { class: "muted small" }, (it.authors || []).join(", ")), progress(it.progress || 0), h("span", { class: "muted small" }, `${Math.round((it.progress || 0) * 100)}%`))),
     h("div", null, btn("Продолжить", () => openReader(it), { icon: "book" })));
 }
@@ -567,10 +615,10 @@ function libCatalog() {
   const filters = h("div", { class: "filters" },
     sel("Категория", "category", [["", "Все категории"], ...LC.CATEGORIES.map((c) => [c.id, `${c.icon} ${c.label}`])]),
     sel("Язык", "lang", langOptions),
-    sel("Доступ", "access", [["", "Любой доступ"], ["full", "Полностью доступны"], ["partial", "Частично"], ["borrow", "Можно взять на время"], ["none", "Только описание"]]),
+    sel("Права и чтение", "access", [["", "Все открытые книги"], ["here", "Открываются сразу"], ...Object.entries(LC.RIGHTS_GROUPS)]),
     sel("Порядок", "sort", [["", "Сначала подходящие"], ["popular", "Популярные"], ["new", "Новые"]]));
   const draw = () => {
-    const items = libState.access ? libState.results.filter((r) => r.access === libState.access) : libState.results;
+    const items = libState.access ? libState.results.filter((r) => (libState.access === "here" ? opensHere(r) : rightsOf(r)?.group === libState.access)) : libState.results;
     results.replaceChildren(...items.map((r) => bookCard(r)), ...(libState.loading ? skeletonCards(libState.results.length ? 4 : 8) : []));
     setKids(status,
       !libState.loading && libState.errors.length && items.length ? h("p", { class: "muted small", style: { margin: 0 } }, "Не все источники ответили: " + libState.errors.map((e) => e.split(":")[0]).join(", ") + ". Показано то, что пришло.") : null,
@@ -603,22 +651,21 @@ function libCatalog() {
     cleanup.push(() => io.disconnect());
   }
   return h("div", { class: "stack" }, h("div", { class: "search-box" }, icon("search"), q), filters,
-    h("p", { class: "muted small", style: { margin: 0 } }, "Источники: Project Gutenberg, Open Library, Google Books и Викитека. Показываются только легальные открытые книги; защищённые книги открываются у источника."),
+    h("p", { class: "muted small", style: { margin: 0 } }, "В каталоге только общественное достояние и книги под открытой лицензией: Викитека, Викиучебник, Project Gutenberg, Open Library и Google Books. Права указаны в карточке книги."),
     results, status, sentinel);
 }
 
 /* ---------------------------------------------------------------- shelves */
 const SHELF_TABS = [["continue", "Продолжить"], ["reading", "Читаю сейчас"], ["want", "Хочу прочитать"], ["read", "Прочитанные"], ["favorites", "Избранное"],
-  ["downloaded", "Скачанные"], ["local", "Мои файлы"], ["notes", "Мои заметки"], ["collections", "Коллекции"], ["history", "История"], ["manual", "Список без файлов"]];
+  ["downloaded", "Скачанные"], ["local", "Мои файлы"], ["collections", "Коллекции"], ["history", "История"], ["manual", "Список без файлов"]];
 function libShelf() {
   const d = load();
   const chips = h("div", { class: "chips-scroll", role: "tablist" }, SHELF_TABS.map(([id, label]) => {
-    const n = ["notes", "collections", "history", "manual"].includes(id) ? null : LC.shelfItems(d, id).length;
+    const n = ["collections", "history", "manual"].includes(id) ? null : LC.shelfItems(d, id).length;
     return h("button", { type: "button", role: "tab", class: "pill-btn", "aria-selected": String(libState.shelf === id), onclick: () => { libState.shelf = id; rerender(); } }, label, n ? h("span", { class: "count" }, n) : null);
   }));
   let body;
-  if (libState.shelf === "notes") body = notesList(d);
-  else if (libState.shelf === "collections") body = collectionsView(d);
+  if (libState.shelf === "collections") body = collectionsView(d);
   else if (libState.shelf === "history") body = historyView(d);
   else if (libState.shelf === "manual") { const v = renderBooks(); v.querySelector(".page-head")?.remove(); v.classList.remove("view"); body = h("div", { class: "stack" }, h("p", { class: "muted small", style: { margin: 0 } }, "Твой прежний список книг: можно вести учёт бумажных книг по страницам."), v); }
   else {
@@ -647,10 +694,16 @@ function collectionsView(d) {
   const groups = l.collections.map((c) => {
     const items = Object.values(l.items).filter((it) => (it.collections || []).includes(c.id));
     return h("section", { class: "stack" }, h("div", { class: "row between" }, h("h2", { class: "section" }, c.name),
+      iconBtn("text", "Переименовать коллекцию", () => renameCollectionDialog(c)),
       iconBtn("trash", "Удалить коллекцию", () => { if (confirm(`Удалить коллекцию «${c.name}»? Книги останутся в библиотеке.`)) { update((dd) => LC.deleteCollection(dd, c.id)); rerender(); } }, true)),
       items.length ? h("div", { class: "shelf-row" }, items.map((it) => bookCard(it, { small: true }))) : h("p", { class: "muted small" }, "Добавь книги через карточку книги → «Коллекции»"));
   });
   return h("div", { class: "stack" }, card("", form), groups.length ? groups : empty("book", "Коллекций пока нет"));
+}
+function renameCollectionDialog(c) {
+  const name = input({ value: c.name, maxlength: 80 }), f = field("Название", name);
+  const submit = (e) => { e?.preventDefault(); try { update((d) => LC.renameCollection(d, c.id, name.value)); closeDialog(); rerender(); } catch (err) { if (err instanceof StorageWriteError) throw err; f.setError(err.message); } };
+  openDialog("Коллекция", h("form", { onsubmit: submit }, f), [btn("Отмена", closeDialog, { kind: "quiet" }), btn("Сохранить", submit)]);
 }
 function historyView(d) {
   const l = LC.lib(d);

@@ -27,7 +27,9 @@ jobs:
           node --check web/sw.js
           for f in web/library*.js; do node --check "$f"; done
       - name: Library rules
-        run: node tests/library_core.test.js
+        run: |
+          node tests/library_core.test.js
+          python tests/test_library.py
       - name: Transfer files, web and desktop alike
         run: node tests/transfer.test.js
       - name: Install Flet
@@ -38,3 +40,12 @@ jobs:
         run: |
           npm install --no-save --no-package-lock playwright-core@1.66.1
           node tests/web_transfer.js
+          SHOTS=shots node tests/web_library.js
+      - name: Keep the screens
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: shots
+          if-no-files-found: ignore
+          retention-days: 14

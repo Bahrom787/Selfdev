@@ -3,14 +3,25 @@
  * and in Node for tests (module.exports). Mirrors library/*.py. */
 "use strict";
 (function (root) {
-  const SOURCES = ["gutenberg", "openlibrary", "google", "wikisource", "standardebooks"];
+  const SOURCES = ["gutenberg", "openlibrary", "google", "wikisource", "wikibooks", "standardebooks"];
   const SOURCE_LABELS = {
     gutenberg: "Project Gutenberg", openlibrary: "Open Library", google: "Google Books",
-    wikisource: "Викитека / Wikisource", standardebooks: "Standard Ebooks", local: "Мой файл",
+    wikisource: "Викитека / Wikisource", wikibooks: "Викиучебник / Wikibooks", standardebooks: "Standard Ebooks", local: "Мой файл",
   };
   const ACCESS_LABELS = { full: "Полностью доступна", partial: "Частично", borrow: "Можно взять на время", none: "Недоступна для чтения" };
+  // Why a book may be shown and read here. A record without one of these never gets into the catalog.
+  const RIGHTS = {
+    "pd-us": { group: "pd", label: "Общественное достояние", note: "Срок охраны истёк в США. В других странах он может быть дольше: проверь правила своей страны, если хочешь распространять книгу." },
+    pd: { group: "pd", label: "Общественное достояние", note: "Источник отмечает книгу как общественное достояние в стране запроса." },
+    free: { group: "pd", label: "Свободный текст", note: "Викитека хранит только тексты в общественном достоянии или под свободной лицензией. Точный статус указан на странице книги." },
+    "cc-by-sa": { group: "open", label: "Открытая лицензия CC BY-SA", url: "https://creativecommons.org/licenses/by-sa/4.0/deed.ru", note: "Можно читать, копировать и менять, если указать авторов Викиучебника и сохранить ту же лицензию." },
+  };
+  const RIGHTS_GROUPS = { pd: "Общественное достояние", open: "Открытая лицензия" };
+  const isOpen = (rec) => !!(rec && Object.hasOwn(RIGHTS, rec.rights || ""));
+  /** Published 96 or more years ago: out of copyright in the United States. */
+  const oldEnough = (y, now = new Date().getFullYear()) => Number.isInteger(y) && y > 0 && y <= now - 96;
   const ACCESS_RANK = { full: 3, partial: 2, borrow: 1, none: 0 };
-  const SOURCE_RANK = { local: -1, gutenberg: 0, standardebooks: 1, wikisource: 2, openlibrary: 3, google: 4 };
+  const SOURCE_RANK = { local: -1, gutenberg: 0, standardebooks: 1, wikisource: 2, wikibooks: 3, openlibrary: 4, google: 5 };
   const FORMATS = ["epub", "fb2", "txt", "html", "pdf"];
   const FORMAT_LABELS = { epub: "EPUB", fb2: "FB2", txt: "TXT", html: "HTML", pdf: "PDF" };
   const PAGE_SIZE = 20;
@@ -36,6 +47,7 @@
   const TO_MARC = {};
   for (const [code, two] of Object.entries(MARC)) if (!(two in TO_MARC)) TO_MARC[two] = code;
   const WIKISOURCE_LANGS = new Set(["ru", "en", "uk", "de", "fr", "es", "it", "pl", "pt", "la", "zh", "ja", "ar", "tr", "fi", "sv", "nl", "el", "he", "fa", "hy", "be", "cs"]);
+  const WIKIBOOKS_LANGS = new Set(["ru", "en", "uk", "de", "fr", "es", "it", "pl", "pt", "zh", "ja", "ar", "tr", "fi", "sv", "nl", "cs", "kk", "uz"]);
 
   /* -------------------------------------------------------------- categories */
   // id, label, icon, Gutendex topic, Open Library query, Google query, Wikisource words, subject keywords
@@ -137,7 +149,7 @@
   }
   function record(fields) {
     const rec = Object.assign({ id: "", title: "", authors: [], lang: "", source: "", source_url: "", cover: "", description: "", subjects: [], categories: [],
-      year: null, isbn: [], access: "none", formats: {}, read_url: "", mature: false, popularity: 0, sources: [] }, fields);
+      year: null, isbn: [], access: "none", rights: "", formats: {}, read_url: "", mature: false, popularity: 0, sources: [] }, fields);
     rec.title = plainText(rec.title, 300) || "Без названия";
     rec.authors = (rec.authors || []).filter(Boolean).map((a) => plainText(a, 200)).slice(0, 6);
     rec.subjects = (rec.subjects || []).filter(Boolean).map((s) => plainText(s, 120)).slice(0, 20);
@@ -157,7 +169,8 @@
     if (parts.length >= 2 && parts[1].split(/\s+/).length <= 3 && !parts[1].split(/\s+/).some((w) => TITLES.has(w.toLowerCase()))) return `${parts[1]} ${parts[0]}`;
     return parts[0] || name;
   }
-  const qs = (params) => Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== "").map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join("&");
+  const enc = (v) => encodeURIComponent(v).replace(/'/g, "%27"); // safeUrl() refuses a bare quote, and titles like "Beginner's Guide" have one
+  const qs = (params) => Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== "").map(([k, v]) => `${encodeURIComponent(k)}=${enc(v)}`).join("&");
 
   /* ----------------------------------------------------------------- Gutendex */
   function gutendexUrl(query = "", page = 1, category = null, languages = [], sort = null) {
@@ -173,6 +186,7 @@
     const out = [];
     for (const item of raw?.results || []) {
       if (!item || item.id == null || ![undefined, null, "Text"].includes(item.media_type)) continue;
+      if (item.copyright !== false) continue; // Gutenberg also hosts copyrighted books by permission: those are not open
       const formats = {}; let cover = "";
       for (const [mime, url0] of Object.entries(item.formats || {})) {
         if (typeof url0 !== "string" || url0.endsWith(".zip")) continue;
@@ -189,7 +203,7 @@
       if (found.includes("fiction") && !found.includes("classics")) found.push("classics");
       out.push(record({ id: `gutenberg:${gid}`, title: item.title, authors: (item.authors || []).map((a) => flipName(a?.name)),
         lang: normalizeLang((item.languages || [])[0] || ""), source: "gutenberg", source_url: sourceUrl, cover,
-        description: plainText(item.summaries || ""), subjects, categories: found, access: "full", formats,
+        description: plainText(item.summaries || ""), subjects, categories: found, access: "full", rights: "pd-us", formats,
         read_url: formats.html || sourceUrl, popularity: item.download_count | 0 }));
     }
     return out;
@@ -215,16 +229,14 @@
       const langs = (doc.language || []).map(normalizeLang);
       const lang = langs.find((l) => languages.includes(l)) || langs[0] || "";
       const ia = (doc.ia || []).filter((i) => typeof i === "string" && /^[A-Za-z0-9._-]+$/.test(i));
-      let access = "none", formats = {}, readUrl = sourceUrl;
-      if (doc.ebook_access === "public" && ia.length) {
-        access = "full";
-        const base = `https://archive.org/download/${ia[0]}/${ia[0]}`;
-        formats = { epub: base + ".epub", pdf: base + ".pdf", txt: base + "_djvu.txt" };
-        readUrl = `https://archive.org/details/${ia[0]}`;
-      } else if (doc.ebook_access === "borrowable") access = "borrow";
+      // "public" only means that the scan opens without a loan, so the year has to confirm the public domain.
+      if (doc.ebook_access !== "public" || !ia.length || !oldEnough(year(doc.first_publish_year))) continue;
+      const base = `https://archive.org/download/${ia[0]}/${ia[0]}`;
+      const formats = { epub: base + ".epub", pdf: base + ".pdf", txt: base + "_djvu.txt" };
       out.push(record({ id: `openlibrary:${work}`, title: doc.title, authors: doc.author_name || [], lang, source: "openlibrary", source_url: sourceUrl,
         cover: doc.cover_i ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-M.jpg` : "", description: plainText(doc.first_sentence || ""),
-        subjects: (doc.subject || []).slice(0, 20), year: year(doc.first_publish_year), isbn: cleanIsbn(doc.isbn), access, formats, read_url: readUrl,
+        subjects: (doc.subject || []).slice(0, 20), year: year(doc.first_publish_year), isbn: cleanIsbn(doc.isbn), access: "full", rights: "pd-us", formats,
+        read_url: `https://archive.org/details/${ia[0]}`,
         popularity: (doc.readinglog_count | 0) + (doc.edition_count | 0) }));
     }
     return out;
@@ -238,50 +250,101 @@
     if (CAT[category]) parts.push(CAT[category].google);
     if (!parts.length) return null;
     return "https://www.googleapis.com/books/v1/volumes?" + qs({ q: parts.join(" "), startIndex: (Math.max(1, page | 0) - 1) * PAGE_SIZE, maxResults: PAGE_SIZE,
-      printType: "books", langRestrict: languages.length === 1 ? languages[0] : null, orderBy: sort === "new" ? "newest" : null });
+      printType: "books", filter: "free-ebooks", langRestrict: languages.length === 1 ? languages[0] : null, orderBy: sort === "new" ? "newest" : null });
   }
   function normalizeGoogle(raw) {
     const out = [];
     for (const item of raw?.items || []) {
       const info = item?.volumeInfo || {}, acc = item?.accessInfo || {};
       if (!item?.id || !info.title) continue;
-      const access = { ALL_PAGES: "full", PARTIAL: "partial" }[acc.viewability] || "none";
+      if (acc.publicDomain !== true || acc.viewability !== "ALL_PAGES") continue; // "free" on Google can be a publisher's giveaway
       const formats = {};
-      if (access === "full") for (const k of ["epub", "pdf"]) { const link = acc[k]?.downloadLink; if (link) formats[k] = https(link); }
+      for (const k of ["epub", "pdf"]) { const link = acc[k]?.downloadLink; if (link) formats[k] = https(link); }
       const isbn = (info.industryIdentifiers || []).filter((i) => String(i?.type || "").startsWith("ISBN")).map((i) => i.identifier);
       const links = info.imageLinks || {};
       const sourceUrl = https(info.canonicalVolumeLink || info.infoLink || `https://books.google.com/books?id=${item.id}`);
       out.push(record({ id: `google:${item.id}`, title: info.title, authors: info.authors || [], lang: normalizeLang(info.language), source: "google",
         source_url: sourceUrl, cover: https(links.thumbnail || links.smallThumbnail || ""), description: plainText(info.description || ""),
-        subjects: info.categories || [], year: year(info.publishedDate), isbn: cleanIsbn(isbn), access, formats,
+        subjects: info.categories || [], year: year(info.publishedDate), isbn: cleanIsbn(isbn), access: "full", rights: "pd", formats,
         read_url: https(acc.webReaderLink || info.previewLink || sourceUrl), mature: info.maturityRating === "MATURE", popularity: info.ratingsCount | 0 }));
     }
     return out;
   }
   const googleMore = (raw, page, count) => count > 0 && (raw?.totalItems | 0) > page * PAGE_SIZE;
 
-  /* ---------------------------------------------------------------- Wikisource */
-  const wikisourceUrl = (lang, query, page = 1) => `https://${lang}.wikisource.org/w/api.php?` +
-    qs({ action: "query", list: "search", srsearch: query, srnamespace: 0, srlimit: PAGE_SIZE, sroffset: (Math.max(1, page | 0) - 1) * PAGE_SIZE, format: "json", origin: "*" });
-  const wikisourceParseUrl = (lang, title) => `https://${lang}.wikisource.org/w/api.php?` +
-    qs({ action: "parse", page: title, prop: "text|links", format: "json", formatversion: 2, origin: "*", disablelimitreport: 1, redirects: 1 });
-  function wikisourcePageUrls(lang, title) {
-    return { html: wikisourceParseUrl(lang, title), epub: "https://ws-export.wmcloud.org/?" + qs({ format: "epub", lang, page: title }) };
+  /* ----------------------------------------------------- Wikisource, Wikibooks */
+  // Two Wikimedia projects with one API. Their servers let a browser read the text, so these books open at once.
+  const WIKI = {
+    wikisource: { host: "wikisource.org", langs: WIKISOURCE_LANGS, rights: "free" },
+    wikibooks: { host: "wikibooks.org", langs: WIKIBOOKS_LANGS, rights: "cc-by-sa" },
+  };
+  const isWiki = (rec) => !!rec && Object.hasOwn(WIKI, rec.source || "");
+  const wikiApi = (site, lang, params) => `https://${lang}.${WIKI[site].host}/w/api.php?` + qs({ ...params, format: "json", origin: "*" });
+  const wikiPage = (site, lang, title) => `https://${lang}.${WIKI[site].host}/wiki/` + enc(title.replace(/ /g, "_"));
+  const wikiSearchUrl = (site, lang, query, page = 1) => wikiApi(site, lang, { action: "query", list: "search", srsearch: query, srnamespace: 0, srlimit: PAGE_SIZE, sroffset: (Math.max(1, page | 0) - 1) * PAGE_SIZE });
+  const wikiParseUrl = (site, lang, title) => wikiApi(site, lang, { action: "parse", page: title, prop: "text|links", formatversion: 2, disablelimitreport: 1, redirects: 1 });
+  const wikisourceUrl = (lang, query, page = 1) => wikiSearchUrl("wikisource", lang, query, page);
+  const wikibooksUrl = (lang, query, page = 1) => wikiSearchUrl("wikibooks", lang, query, page);
+  function wikiFormats(site, lang, title) {
+    const formats = { html: wikiParseUrl(site, lang, title) };
+    if (site === "wikisource") formats.epub = "https://ws-export.wmcloud.org/?" + qs({ format: "epub", lang, page: title });
+    return formats;
   }
-  function normalizeWikisource(raw, lang) {
-    const out = [];
+  function wikiRecord(site, lang, title, extra = {}) {
+    let shown = title, authors = [];
+    const m = site === "wikisource" && title.match(/^(.*?)\s*\(([^()0-9]{3,60})\)$/);
+    if (m) { shown = m[1]; authors = [m[2]]; }
+    const url = wikiPage(site, lang, title);
+    return record({ id: `${site}:${lang}:${title}`, title: shown, authors, lang, source: site, source_url: url, access: "full", rights: WIKI[site].rights,
+      formats: wikiFormats(site, lang, title), read_url: url, ...extra });
+  }
+  function normalizeWiki(site, raw, lang) {
+    const out = [], seen = new Set();
     for (const hit of raw?.query?.search || []) {
-      const title = hit?.title;
-      if (!title || title.includes("/") || title.includes(":")) continue;
-      let shown = title, authors = [];
-      const m = title.match(/^(.*?)\s*\(([^()0-9]{3,60})\)$/);
-      if (m) { shown = m[1]; authors = [m[2]]; }
-      const sourceUrl = `https://${lang}.wikisource.org/wiki/` + encodeURIComponent(title.replace(/ /g, "_"));
-      out.push(record({ id: `wikisource:${lang}:${title}`, title: shown, authors, lang, source: "wikisource", source_url: sourceUrl,
-        description: plainText(hit.snippet || ""), access: "full", formats: wikisourcePageUrls(lang, title), read_url: sourceUrl, popularity: ((hit.wordcount | 0) / 1000) | 0 }));
+      let title = hit?.title;
+      if (!title || title.includes(":")) continue;
+      // A textbook's chapters are sub-pages: a hit in a chapter leads to the book. Wikisource sub-pages are skipped.
+      const inside = title.includes("/");
+      if (inside) { if (site !== "wikibooks") continue; title = title.split("/")[0].trim(); }
+      if (!title || seen.has(title)) continue;
+      seen.add(title);
+      out.push(wikiRecord(site, lang, title, { description: inside ? "" : plainText(hit.snippet || ""), popularity: ((hit.wordcount | 0) / 1000) | 0 }));
     }
     return out;
   }
+  const normalizeWikisource = (raw, lang) => normalizeWiki("wikisource", raw, lang);
+  const normalizeWikibooks = (raw, lang) => normalizeWiki("wikibooks", raw, lang);
+
+  /* ------------------------------------------------------------------ starter shelf */
+  // Well-known free works that open at once. scripts/check_catalog.js asks the source for every one of them.
+  // [site, language, page title, author, categories, year of the first publication]
+  const STARTER = [
+    ["wikisource", "ru", "Герой нашего времени (Лермонтов)", "Михаил Лермонтов", ["classics", "fiction"], 1840],
+    ["wikisource", "ru", "Евгений Онегин (Пушкин)", "Александр Пушкин", ["classics", "fiction"], 1833],
+    ["wikisource", "ru", "Капитанская дочка (Пушкин)", "Александр Пушкин", ["classics", "fiction", "history"], 1836],
+    ["wikisource", "ru", "Мёртвые души (Гоголь)", "Николай Гоголь", ["classics", "fiction"], 1842],
+    ["wikisource", "ru", "Ревизор (Гоголь)", "Николай Гоголь", ["classics"], 1836],
+    ["wikisource", "ru", "Преступление и наказание (Достоевский)", "Фёдор Достоевский", ["classics", "fiction", "psychology"], 1866],
+    ["wikisource", "ru", "Обломов (Гончаров)", "Иван Гончаров", ["classics", "fiction"], 1859],
+    ["wikisource", "ru", "Отцы и дети (Тургенев)", "Иван Тургенев", ["classics", "fiction"], 1862],
+    ["wikisource", "ru", "Палата № 6 (Чехов)", "Антон Чехов", ["classics", "fiction", "psychology"], 1892],
+    ["wikisource", "ru", "Человек в футляре (Чехов)", "Антон Чехов", ["classics", "fiction"], 1898],
+    ["wikisource", "ru", "Вишнёвый сад (Чехов)", "Антон Чехов", ["classics"], 1904],
+    ["wikisource", "ru", "Исповедь (Толстой)", "Лев Толстой", ["philosophy", "biography"], 1882],
+    ["wikisource", "ru", "Смерть Ивана Ильича (Толстой)", "Лев Толстой", ["classics", "fiction", "philosophy"], 1886],
+    ["wikisource", "en", "The Art of War (Sun)", "Sun Tzu", ["philosophy", "history"], 1910],
+    ["wikisource", "en", "The Time Machine (Heinemann text)", "H. G. Wells", ["scifi", "fiction"], 1895],
+    ["wikisource", "en", "The Adventures of Sherlock Holmes", "Arthur Conan Doyle", ["detective", "fiction"], 1892],
+    ["wikisource", "en", "Autobiography of Benjamin Franklin", "Benjamin Franklin", ["biography", "self_dev"], 1791],
+    ["wikisource", "en", "As a Man Thinketh", "James Allen", ["self_dev", "philosophy"], 1903],
+    ["wikibooks", "ru", "Python", "Авторы Викиучебника", ["programming", "education"], null],
+    ["wikibooks", "ru", "Реализации алгоритмов", "Авторы Викиучебника", ["programming", "education"], null],
+    ["wikibooks", "ru", "Шахматы", "Авторы Викиучебника", ["education"], null],
+    ["wikibooks", "en", "Non-Programmer's Tutorial for Python 3", "Wikibooks contributors", ["programming", "education"], null],
+    ["wikibooks", "en", "Study Skills", "Wikibooks contributors", ["self_dev", "education", "productivity"], null],
+    ["wikibooks", "en", "Russian", "Wikibooks contributors", ["languages", "education"], null],
+  ];
+  const starterShelf = () => STARTER.map(([site, lang, title, author, categories, y]) => wikiRecord(site, lang, title, { authors: [author], categories: [...categories], year: y, popularity: 100 }));
 
   /* ----------------------------------------------------------- Standard Ebooks */
   const STANDARD_EBOOKS_FEED = "https://standardebooks.org/feeds/atom/new-releases";
@@ -309,7 +372,7 @@
       if (found.includes("fiction") && !found.includes("classics")) found.push("classics");
       out.push(record({ id: `standardebooks:${path}`, title: text(entry, "title"), authors, lang: normalizeLang(text(entry, "language") || "en"),
         source: "standardebooks", source_url: pageUrl, cover: thumb ? https(thumb.getAttribute("url") || "") : "", description: plainText(text(entry, "summary")),
-        subjects, categories: found, year: year(text(entry, "issued")), access: "full", formats, read_url: pageUrl, popularity: 50 }));
+        subjects, categories: found, year: year(text(entry, "issued")), access: "full", rights: "pd-us", formats, read_url: pageUrl, popularity: 50 }));
     }
     return out;
   }
@@ -336,7 +399,7 @@
     for (const o of group.slice(1)) {
       for (const [k, u] of Object.entries(o.formats)) if (!(k in best.formats)) best.formats[k] = u;
       for (const s of o.sources) if (!best.sources.some((x) => x.id === s.id)) best.sources.push(s);
-      for (const k of ["cover", "description", "lang", "read_url"]) if (!best[k] && o[k]) best[k] = o[k];
+      for (const k of ["cover", "description", "lang", "read_url", "rights"]) if (!best[k] && o[k]) best[k] = o[k];
       if ((o.description || "").length > (best.description || "").length * 2) best.description = o.description;
       if (!best.authors.length && o.authors.length) best.authors = [...o.authors];
       best.subjects = [...best.subjects, ...o.subjects.filter((s) => !best.subjects.includes(s))].slice(0, 20);
@@ -369,15 +432,16 @@
     return out;
   }
   function bestFormat(rec, available) {
-    const order = rec?.source === "wikisource" ? ["html", "epub", "txt", "pdf"] : FORMATS;
+    const order = isWiki(rec) ? ["html", "epub", "txt", "pdf"] : FORMATS;
     const f = rec?.formats || {};
     return order.find((k) => f[k] && (!available || available.includes(k))) || null;
   }
   const isReadable = (rec) => rec?.access === "full" && !!bestFormat(rec);
 
   /* ------------------------------------------------------------ data section */
+  const LIBRARY_VERSION = 2; // 2: Wikibooks joined the sources, conspects appeared
   const LIBRARY_DEFAULT = {
-    version: 1, goal_minutes: 20, items: {}, collections: [], days: {}, sessions: [], book_of_day: null,
+    version: LIBRARY_VERSION, goal_minutes: 20, items: {}, collections: [], conspects: [], days: {}, sessions: [], book_of_day: null,
     prefs: { categories: [], languages: ["ru", "en"], age: "adult", sources: [...SOURCES], reminder: { enabled: false, time: "21:00" }, habit_link: true,
       reader: { theme: "light", font: "serif", size: 18, line: 1.6, width: 680, mode: "paged" } },
   };
@@ -396,6 +460,7 @@
     if (!Array.isArray(sessions) || sessions.some((s) => !isObj(s))) throw new Error("История чтения записана в неверном формате");
     if ("goal_minutes" in lib && (!isNum(lib.goal_minutes) || lib.goal_minutes < 1 || lib.goal_minutes > 600)) throw new Error("Цель чтения должна быть от 1 до 600 минут");
     if ("collections" in lib && !Array.isArray(lib.collections)) throw new Error("Коллекции библиотеки записаны в неверном формате");
+    if ("conspects" in lib && !Array.isArray(lib.conspects)) throw new Error("Конспекты записаны в неверном формате");
     if ("prefs" in lib && !isObj(lib.prefs)) throw new Error("Настройки библиотеки записаны в неверном формате");
   }
   function fill(target, defaults) {
@@ -406,7 +471,13 @@
     return target;
   }
   function libraryDefaults(lib) {
+    // A library kept from an earlier version: nothing is rewritten, the new source is switched on once.
+    if (Object.keys(lib).length && (!isNum(lib.version) || lib.version < 2)) {
+      if (isObj(lib.prefs) && Array.isArray(lib.prefs.sources) && !lib.prefs.sources.includes("wikibooks")) lib.prefs.sources.push("wikibooks");
+      lib.version = LIBRARY_VERSION;
+    }
     fill(lib, LIBRARY_DEFAULT);
+    lib.conspects = lib.conspects.filter((c) => isObj(c) && typeof c.id === "string" && typeof c.text === "string");
     if (!(lib.book_of_day === null || isObj(lib.book_of_day))) lib.book_of_day = null;
     lib.collections = lib.collections.filter((c) => isObj(c) && typeof c.id === "string");
     const p = lib.prefs;
@@ -425,8 +496,8 @@
   const parseDay = (s) => { const [y, m, d] = String(s).slice(0, 10).split("-").map(Number); return new Date(y, m - 1, d); };
   const addDays = (d, n) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() + n); return x; };
   const newId = (prefix) => `${prefix}-${Date.now().toString(16)}${Math.floor(Math.random() * 65536).toString(16).padStart(4, "0")}`;
-  const ITEM_FIELDS = ["id", "title", "authors", "lang", "source", "source_url", "cover", "description", "subjects", "categories", "year", "isbn", "access", "formats", "read_url", "mature"];
-  const ITEM_DEFAULTS = { authors: [], lang: "", source: "", source_url: "", cover: "", description: "", subjects: [], categories: [], year: null, isbn: [], access: "none",
+  const ITEM_FIELDS = ["id", "title", "authors", "lang", "source", "source_url", "cover", "description", "subjects", "categories", "year", "isbn", "access", "rights", "formats", "read_url", "mature"];
+  const ITEM_DEFAULTS = { authors: [], lang: "", source: "", source_url: "", cover: "", description: "", subjects: [], categories: [], year: null, isbn: [], access: "none", rights: "",
     formats: {}, read_url: "", mature: false, shelf: "", favorite: false, collections: [], added_at: "", last_opened: "", finished_at: "", progress: 0,
     position: { chapter: 0, block: 0 }, seconds: 0, downloaded: null, local: false, bookmarks: [], highlights: [], notes: [] };
   function ensureItem(item) {
@@ -515,10 +586,100 @@
     lib(data).collections.push(c);
     return c;
   }
+  function renameCollection(data, cid, name) {
+    name = String(name || "").trim();
+    if (!name) throw new Error("Введите название коллекции");
+    const c = lib(data).collections.find((x) => x.id === cid);
+    if (c) c.name = name.slice(0, 80);
+    return c || null;
+  }
   function deleteCollection(data, cid) {
     const l = lib(data);
     l.collections = l.collections.filter((c) => c.id !== cid);
     for (const it of Object.values(l.items)) if ((it.collections || []).includes(cid)) it.collections = it.collections.filter((x) => x !== cid);
+  }
+
+  /* ------------------------------------------------------------ conspects */
+  // A conspect is the reader's own text (Markdown). It names its book but does not belong to it:
+  // removing the book leaves the conspect. "marks" are the highlights and notes already put into it.
+  const CONSPECT_LIMIT = 200000;
+  const byPlace = (a, b) => (a.chapter | 0) - (b.chapter | 0) || (a.block | 0) - (b.block | 0) || (a.start | 0) - (b.start | 0);
+  function bookMarks(item) {
+    return [...(item?.highlights || []), ...(item?.notes || [])].sort(byPlace);
+  }
+  /** Highlights and notes in reading order as Markdown. names[chapter] are the chapter titles when the book is open. */
+  function marksToText(item, marks, names = []) {
+    const pdf = isObj(item?.position) && "page" in item.position, out = [];
+    let chapter = null;
+    for (const m of marks) {
+      if (m.chapter !== chapter) {
+        chapter = m.chapter;
+        out.push(`## ${pdf ? `Страница ${(chapter | 0) + 1}` : String(names[chapter] || "").trim() || `Глава ${(chapter | 0) + 1}`}`);
+      }
+      const text = String(m.text || "").trim();
+      if ("color" in m) { // a highlight quotes the book, a note is the reader's own words
+        if (text) out.push(text.split("\n").map((l) => `> ${l.trim()}`).join("\n"));
+        if (String(m.note || "").trim()) out.push(String(m.note).trim());
+      } else if (text) out.push(text);
+    }
+    return out.join("\n\n");
+  }
+  function conspectsOf(data, bookId = null) {
+    return lib(data).conspects.filter((c) => bookId === null || c.book === bookId).sort((a, b) => (b.updated || "").localeCompare(a.updated || ""));
+  }
+  function saveConspect(data, { id = "", book = "", title = "", text = "", marks = [] }) {
+    text = String(text);
+    if (text.length > CONSPECT_LIMIT) throw new Error("Конспект слишком длинный. Раздели его на два.");
+    const list = lib(data).conspects, now = nowIso();
+    const name = String(title).trim().slice(0, 200) || lib(data).items[book]?.title || "Без названия";
+    let c = list.find((x) => x.id === id);
+    if (!c) { c = { id: newId("k"), book: String(book || ""), title: name, text, marks: [], created: now, updated: now }; list.push(c); }
+    Object.assign(c, { title: name, text, updated: now, marks: [...new Set([...(Array.isArray(c.marks) ? c.marks : []), ...marks])] });
+    return c;
+  }
+  const freshMarks = (item, conspect) => bookMarks(item).filter((m) => !(conspect?.marks || []).includes(m.id));
+  /** Adds the highlights and notes made since the last time to the end; the text already there is never changed. */
+  function collectMarks(data, bookId, id = "", names = []) {
+    const item = lib(data).items[bookId], have = lib(data).conspects.find((c) => c.id === id);
+    const marks = freshMarks(item, have);
+    if (!marks.length) return have || null;
+    const head = have ? have.text.trimEnd() : `# ${item.title}${item.authors?.length ? `\n\n${item.authors.join(", ")}` : ""}`;
+    return saveConspect(data, { id, book: bookId, title: have?.title || item.title, text: `${head}${head ? "\n\n" : ""}${marksToText(item, marks, names)}\n`, marks: marks.map((m) => m.id) });
+  }
+  function deleteConspect(data, id) { const l = lib(data); l.conspects = l.conspects.filter((c) => c.id !== id); }
+
+  /* --------------------------------------------------------------- search */
+  const foldText = (s) => String(s || "").toLowerCase().replace(/ё/g, "е");
+  const queryWords = (q) => foldText(q).split(/\s+/).filter(Boolean);
+  const hasAll = (hay, words) => { const t = foldText(hay); return words.every((w) => t.includes(w)); };
+  /** Own books, conspects, highlights and notes that hold every word of the query. */
+  function searchLibrary(data, query) {
+    const words = queryWords(query), l = lib(data);
+    if (!words.length) return { books: [], conspects: [], marks: [] };
+    const names = new Map(l.collections.map((c) => [c.id, c.name]));
+    return {
+      books: Object.values(l.items).filter((i) => hasAll([i.title, ...(i.authors || []), ...(i.collections || []).map((c) => names.get(c) || "")].join(" "), words)),
+      conspects: conspectsOf(data).filter((c) => hasAll(`${c.title} ${c.text}`, words)),
+      marks: allNotes(data).filter(({ mark }) => hasAll(`${mark.text} ${mark.note || ""}`, words)),
+    };
+  }
+  /** The text around the first word of the query: {before, hit, after}. */
+  function snippet(text, query, room = 60) {
+    text = String(text || "").replace(/\s+/g, " ").trim();
+    const folded = foldText(text), found = queryWords(query).map((w) => [folded.indexOf(w), w.length]).filter(([at]) => at >= 0).sort((a, b) => a[0] - b[0])[0];
+    if (!found) return { before: text.slice(0, room * 2), hit: "", after: text.length > room * 2 ? "…" : "" };
+    const [at, len] = found, from = Math.max(0, at - room), to = at + len + room;
+    return { before: (from ? "…" : "") + text.slice(from, at), hit: text.slice(at, at + len), after: text.slice(at + len, to) + (to < text.length ? "…" : "") };
+  }
+  /** Places in a book's text: chapters is [[block text, ...], ...]. A paragraph has to hold every word. */
+  function searchText(chapters, query, limit = 5) {
+    const words = queryWords(query), hits = [];
+    let count = 0;
+    if (words.length) chapters.forEach((blocks, chapter) => blocks.forEach((text, block) => {
+      if (!text || !hasAll(text, words)) return;
+      if (++count <= limit) hits.push({ chapter, block, ...snippet(text, query) });
+    }));
+    return { count, hits };
   }
 
   /* --------------------------------------------------------------- timer */
@@ -699,10 +860,12 @@
     IDLE_LIMIT, MIN_SESSION, MAX_SESSIONS, HABIT_NAME, LIBRARY_DEFAULT, STANDARD_EBOOKS_FEED, READING_ACHIEVEMENTS, KIDS_WORDS, HORROR_WORDS,
     classify, hasWords, isMature, normalizeLang, plainText, safeUrl, record, flipName,
     gutendexUrl, normalizeGutendex, openlibraryUrl, normalizeOpenlibrary, openlibraryMore, googleUrl, normalizeGoogle, googleMore,
-    wikisourceUrl, wikisourceParseUrl, wikisourcePageUrls, normalizeWikisource, normalizeStandardEbooks, matches,
+    RIGHTS, RIGHTS_GROUPS, isOpen, oldEnough, WIKI, WIKIBOOKS_LANGS, isWiki, wikiSearchUrl, wikiParseUrl, wikiRecord, normalizeWiki, starterShelf,
+    wikisourceUrl, wikibooksUrl, normalizeWikisource, normalizeWikibooks, normalizeStandardEbooks, matches,
     titleKey, authorKey, merge, interleave, bestFormat, isReadable,
     validateLibrary, libraryDefaults, lib, ensureItem, addToLibrary, setShelf, shelfItems, progressFromPosition, addBookmark, addHighlight, addNote, removeMark, allNotes,
-    createCollection, deleteCollection, ReadingTimer, recordSession, goalSeconds, secondsOn, streak, stats, goalMet, calendar, formatDuration, linkHabit, afterReading,
+    createCollection, renameCollection, deleteCollection, CONSPECT_LIMIT, bookMarks, marksToText, conspectsOf, saveConspect, freshMarks, collectMarks, deleteConspect,
+    searchLibrary, searchText, snippet, queryWords, foldText, ReadingTimer, recordSession, goalSeconds, secondsOn, streak, stats, goalMet, calendar, formatDuration, linkHabit, afterReading,
     profile, topCategories, ageOk, filterAllowed, score, recommend, bookOfDay, dayKey, nowIso, newId,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
