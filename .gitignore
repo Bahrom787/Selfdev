@@ -13,6 +13,9 @@ data.backup.json
 data.backup.json.tmp
 data.corrupt-*.json
 selfdev-backup-*.json
+selfdev-transfer-*.json
+selfdev-calendar-*.ics
+node_modules/
 .flet/
 /build/
 library_files/

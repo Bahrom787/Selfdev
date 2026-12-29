@@ -218,7 +218,8 @@ def check_navigation():
         page = TestPage(platform=platform, width=width, web=False, window=SimpleNamespace())
         app.main(page)
         header, body, navigation = page.root.content.controls
-        sidebar, stack = body.controls
+        sidebar, main_area = body.controls
+        frozen_note, stack = main_area.controls
         pattern, content = stack.controls
         assert len(page.drawer.controls) == 18
         assert pattern.visible
@@ -238,6 +239,7 @@ def check_navigation():
             assert not page.drawer_open
             assert header.content.controls[1].value == page.drawer.controls[index].label
             assert pattern.visible == (index == 0)
+            assert frozen_note.visible == (index in (2, 3, 4, 5, 7, 8, 10))
         if platform == ft.PagePlatform.WINDOWS:
             page.width = 600
             page.on_resize(None)
@@ -332,6 +334,19 @@ def check_home_and_habits(dashboard, habits, settings):
     today = datetime.now().date().isoformat()
     assert SAMPLE["habits"][0]["days"][today] is True
     assert SAMPLE["habits"][0]["streak"] >= 1
+
+    # Transfer to LIFEOS and 2027go: personal records only when ticked, own records unchanged, keys never.
+    before = deepcopy(SAMPLE)
+    screen = settings.SettingsPage()
+    with patch.object(settings.storage, "load", side_effect=lambda: {**deepcopy(SAMPLE), "openai_key": "NOT-A-REAL-KEY"}):
+        assert "diary" not in screen.transfer_file()["records"]
+        screen.personal["diary"].value = True
+        screen.refresh_transfer()
+        assert [e["text"] for e in screen.transfer_file()["records"]["diary"]] == [e["text"].strip() for e in SAMPLE["diary"]]
+        assert "NOT-A-REAL-KEY" not in settings.transfer.to_json(screen.transfer_file())
+        assert b"NOT-A-REAL-KEY" not in storage.export_bytes()
+    assert f"дневник: {len(SAMPLE['diary'])}" in screen.transfer_preview.value
+    assert SAMPLE == before
 
     # Restore screen: a bad file keeps the records and shows an error.
     screen = settings.SettingsPage()

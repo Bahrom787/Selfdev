@@ -1,0 +1,36 @@
+{
+  "schedule": [
+    {"text": " Сдать эссе; проверить, отправить\\файл ", "date": "2027-01-11", "done": false, "reminder": "18:30"},
+    {"text": "Одинаковая задача", "date": "2027-01-12", "done": false, "reminder": null},
+    {"text": "Одинаковая задача", "date": "2027-01-12", "done": true, "reminder": null},
+    {"text": "Поздняя задача", "date": "2027-02-28", "done": false, "reminder": "23:50"},
+    {"text": "Последняя минута", "date": "2027-12-31", "done": false, "reminder": "23:59"},
+    {"text": "Дата с ошибкой", "date": "2027-02-30", "done": false},
+    {"text": "   ", "date": "2027-01-11", "done": false}
+  ],
+  "goals": [
+    {"text": "IELTS 7.0: очень длинное название цели, которое не помещается в одну строку календаря 🎯🎯🎯", "deadline": "2027-06-01", "done": false},
+    {"text": "Цель без даты"},
+    {"text": "Достигнутая цель", "deadline": "2026-11-01", "done": true}
+  ],
+  "habits": [
+    {"name": "Чтение", "streak": 2, "days": {"2026-12-27": true, "2026-12-26": true, "2026-12-25": false, "плохая дата": true}},
+    {"name": "Чтение", "streak": 0, "days": {}}
+  ],
+  "sleep": [
+    {"date": "2026-12-27", "hours": 7.5, "quality": 4},
+    {"date": "2026-12-26", "hours": 7, "quality": 9},
+    {"date": "2026-12-25", "hours": 30, "quality": 3}
+  ],
+  "diary": [
+    {"date": "2026-12-27 21:15", "mood": "🙂", "text": "Первая строка\nвторая строка", "tags": ["учёба", " "]},
+    {"date": "2026-12-26 08:00", "mood": "?", "text": "Без настроения"}
+  ],
+  "burnout_checks": [{"date": "2026-12-27T20:00:00", "score": 6}, {"date": "2026-12-26T20:00:00", "score": 0}],
+  "water": [{"date": "2026-12-27", "glasses": 8}],
+  "balance": {"health": 7},
+  "books": [{"title": "Книга остаётся в SelfDev"}],
+  "openai_key": "NOT-A-REAL-KEY",
+  "chat_history": [{"role": "user", "content": "СЕКРЕТНЫЙ РАЗГОВОР"}],
+  "theme": "dark"
+}
