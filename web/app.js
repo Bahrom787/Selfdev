@@ -11,6 +11,7 @@ const DEFAULT = {
   schedule: [], goals: [], alarms: [], events: [], habits: [], diary: [], theme: "light",
   water: [], sleep: [], books: [], balance: {}, achievements: [], gratitude: [],
   breathing_sessions: 0, burnout_checks: [], pomodoro: {}, reduce_motion: false,
+  library: {}, // e-library: shelves, progress, notes, reading time (docs/library.md); book files live in IndexedDB
 };
 let LAST_PROBLEM = null;
 
@@ -49,10 +50,28 @@ function validate(data) {
     if (!Number.isInteger(c) || c < 0) throw new InvalidData("Статистика Pomodoro имеет неверный формат");
   }
   if (!["light", "dark"].includes(data.theme ?? "light")) throw new InvalidData("Неизвестная тема оформления");
+  if ("library" in data && self.LibraryCore) {
+    try { LibraryCore.validateLibrary(data.library); } catch (e) { throw new InvalidData(e.message); }
+  }
   return data;
 }
-function withDefaults(d) { for (const [k, v] of Object.entries(DEFAULT)) if (!(k in d)) d[k] = clone(v); return d; }
-function readData(raw) { return raw === null ? null : withDefaults(validate(JSON.parse(raw))); }
+function withDefaults(d) {
+  for (const [k, v] of Object.entries(DEFAULT)) if (!(k in d)) d[k] = clone(v);
+  if (self.LibraryCore) LibraryCore.libraryDefaults(d.library);
+  return d;
+}
+/** Until December 2026 nothing checked the library section, so a damaged one can be stored. It must not take the diary
+ *  and the tasks down with it: it moves aside, whole, and the library starts empty. */
+function setAsideLibrary(data) {
+  if (!isObj(data) || !("library" in data)) return data;
+  try { LibraryCore.validateLibrary(data.library); } catch (_) {
+    data.library_damaged = [...(Array.isArray(data.library_damaged) ? data.library_damaged : []), data.library];
+    delete data.library;
+    LAST_PROBLEM = { kind: "library", message: "Раздел библиотеки был повреждён. Он отложен целиком, остальные записи на месте." };
+  }
+  return data;
+}
+function readData(raw) { return raw === null ? null : withDefaults(validate(setAsideLibrary(JSON.parse(raw)))); }
 
 let CACHE = null;
 let pendingCorruptCopy = null;
@@ -179,6 +198,8 @@ function h(tag, props, ...kids) {
   append(el, kids);
   return el;
 }
+/* Like el.replaceChildren(...kids), but skips null/false: the DOM method would print them as "null". */
+function setKids(el, ...kids) { el.replaceChildren(); append(el, kids); return el; }
 function append(el, kids) {
   for (const k of kids.flat(Infinity)) {
     if (k == null || k === false) continue;
@@ -237,6 +258,13 @@ const ICONS = {
   phone: '<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/>',
   laptop: '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>',
   share: '<path d="M12 3v12M7 8l5-5 5 5M5 12v8h14v-8"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
+  text: '<path d="M4 19l5-14 5 14M6 14h6M15 19l3-8 3 8M16 16.5h4"/>',
+  bookmark: '<path d="M6 3h12v18l-6-4.5L6 21z"/>',
+  sound: '<path d="M4 9h4l5-4v14l-5-4H4zM17 9a4 4 0 0 1 0 6M19.5 6.5a8 8 0 0 1 0 11"/>',
+  note: '<path d="M5 3h10l4 4v14H5zM14 3v5h5M8 12h8M8 16h5"/>',
+  expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
 };
 const icon = (name) => { const s = svg("svg", { class: "i", viewBox: "0 0 24 24", "aria-hidden": "true" }); s.innerHTML = ICONS[name] || ""; return s; };
 
@@ -352,6 +380,7 @@ function toggleTheme() { update((d) => { d.theme = d.theme === "dark" ? "light" 
 /* ================================================================ sections */
 const SECTIONS = [
   { id: "home", title: "Главная", icon: "home", render: renderDashboard },
+  { id: "books", title: "Библиотека", icon: "book", render: renderLibrary }, // the id is older than the title: saved links keep working
   { id: "pomodoro", title: "Pomodoro", icon: "timer", render: renderPomodoro },
   { id: "tasks", title: "Задачи", icon: "tasks", render: renderTasks },
   { id: "calendar", title: "Календарь", icon: "calendar", render: renderCalendar },
@@ -375,7 +404,7 @@ const FROZEN = new Set(["tasks", "calendar", "goals", "habits", "sleep", "diary"
 const frozenNote = () => h("div", { class: "note frozen-note" }, icon("info"),
   h("span", { class: "grow" }, "Раздел работает как прежде, но больше не развивается. Записи остаются здесь, их можно передать в LIFEOS и 2027go."),
   btn("Передать", () => go("settings"), { kind: "quiet", icon: "share" }));
-const QUICK = ["home", "tasks", "habits", "diary"];
+const QUICK = ["home", "books", "tasks", "diary"];
 const byId = Object.fromEntries(SECTIONS.map((s) => [s.id, s]));
 let current = "home";
 let flash = null; // {kind, index}: the row to "pop" after a change
@@ -388,7 +417,7 @@ function go(id) {
 }
 function render() {
   const id = (location.hash.match(/^#\/([\w-]+)/) || [])[1] || "home";
-  const sec = byId[id] || byId.home;
+  const sec = byId[id === "library" ? "books" : id] || byId.home;
   const changed = sec.id !== current;
   current = sec.id;
   cleanup.forEach((fn) => fn()); cleanup = [];
@@ -484,11 +513,13 @@ function closeDrawer() {
 const ACHIEVEMENTS = [
   ["first_diary", "📝", "Первая запись", "Создай запись в дневнике", (d) => d.diary.length >= 1],
   ["water_master", "💧", "Водный баланс", "Выпей 8 стаканов за день", (d) => d.water.some((w) => (w.glasses || 0) >= 8)],
+  ["bookworm", "📚", "Книжный червь", "Добавь 5 книг", (d) => d.books.length >= 5],
   ["streak_7", "🔥", "Неделя силы", "Серия привычек 7+ дней", (d) => d.habits.some((x) => (x.streak || 0) >= 7)],
   ["goals_3", "🎯", "Целеустремлённый", "Поставь 3 цели", (d) => d.goals.length >= 3],
   ["balanced", "⚖️", "Баланс", "Оцени все сферы жизни", (d) => Object.keys(d.balance).length >= 8],
   ["sleep_7", "🛌", "Здоровый сон", "Спи 7+ часов", (d) => d.sleep.some((s) => s.hours >= 7)],
   ["zen", "🧘", "Дзен", "Заверши дыхательную сессию", (d) => (d.breathing_sessions || 0) >= 1],
+  ...LibraryCore.READING_ACHIEVEMENTS, // read_first, read_week, read_book, read_10h: the same ids as on desktop
 ];
 function checkAchievements(announce = true) {
   const d = load();
@@ -553,7 +584,7 @@ function renderDashboard() {
   ];
   const cards = [tasksCard, focusCard, ...tiles];
   cards.forEach((c, i) => { if (animate) c.style.animationDelay = `${i * 70}ms`; else c.classList.remove("reveal"); });
-  return h("div", { class: "view home" }, hero, h("div", { class: "grid" }, tasksCard, focusCard), h("div", { class: "grid" }, tiles));
+  return h("div", { class: "view home" }, hero, h("div", { class: "grid" }, tasksCard, focusCard), h("div", { class: "grid" }, continueCard("m-6"), goalCard("m-6")), h("div", { class: "grid" }, tiles));
 }
 
 /* ================================================================ tasks */
@@ -818,6 +849,35 @@ function renderDiary() {
     h("h2", { class: "section" }, "Записи"), h("div", { class: "list" }, entries.length ? entries : empty("diary", "Записей пока нет")));
 }
 
+/* ================================================================ books */
+const BOOK_STATUSES = { "📖 Читаю": "#0D9488", "✅ Прочитано": "#16A34A", "📋 В планах": "#64748B" };
+function renderBooks() {
+  const d = load();
+  const title = input({ placeholder: "Название книги" }), author = input({ placeholder: "Автор" }), total = input({ type: "number", inputmode: "numeric", min: 0, placeholder: "320" });
+  const fTitle = field("Название", title), fAuthor = field("Автор", author), fTotal = field("Страниц", total);
+  const form = h("form", { class: "stack", novalidate: true, onsubmit: (e) => {
+    e.preventDefault();
+    if (!title.value.trim()) return fTitle.setError("Введите название");
+    const n = total.value === "" ? 0 : Number(total.value);
+    if (!Number.isInteger(n) || n < 0) return fTotal.setError("Только целое число");
+    update((dd) => dd.books.push({ title: title.value.trim(), author: author.value.trim(), status: "📋 В планах", pages: 0, total: n }));
+    checkAchievements(); rerender(); toast("Книга добавлена");
+  } }, h("div", { class: "form-grid cols-3" }, fTitle, fAuthor, fTotal), h("div", null, btn("Добавить книгу", null, { type: "submit", icon: "plus" })));
+  const setStatus = (i, s) => { update((dd) => { dd.books[i].status = s; if (s === "✅ Прочитано" && dd.books[i].total) dd.books[i].pages = dd.books[i].total; }); rerender(); };
+  const addPages = (i, n) => { update((dd) => { const b = dd.books[i]; b.pages = Math.max(0, (b.pages || 0) + n); if (b.total) b.pages = Math.min(b.total, b.pages); if (b.total && b.pages >= b.total) b.status = "✅ Прочитано"; else if (n > 0 && b.status === "📋 В планах") b.status = "📖 Читаю"; }); rerender(); };
+  const list = d.books.map((b, i) => {
+    const status = b.status || "📋 В планах";
+    const sel = h("select", { class: "input", style: { width: "auto", minHeight: "40px", paddingTop: "6px", paddingBottom: "6px", backgroundPosition: "calc(100% - 20px) 17px, calc(100% - 15px) 17px" }, "aria-label": "Статус", onchange: (e) => setStatus(i, e.target.value) },
+      Object.keys(BOOK_STATUSES).map((s) => h("option", { value: s, selected: s === status }, s)));
+    return card("s-6 m-6",
+      h("div", { class: "row nowrap", style: { alignItems: "flex-start" } }, h("div", { class: "grow stack tight" }, h("b", { style: { fontSize: "16px", overflowWrap: "anywhere" } }, b.title), b.author && h("span", { class: "muted small" }, b.author)),
+        iconBtn("trash", "Удалить книгу", () => { if (confirm(`Удалить «${b.title}»?`)) { update((dd) => dd.books.splice(i, 1)); rerender(); } }, true)),
+      b.total ? h("div", { class: "stack tight" }, progress((b.pages || 0) / b.total, BOOK_STATUSES[status]), h("span", { class: "muted small" }, `${b.pages || 0} из ${b.total} стр.`)) : (b.pages ? h("span", { class: "muted small" }, `Прочитано ${b.pages} стр.`) : null),
+      h("div", { class: "row" }, sel, h("span", { class: "grow" }), btn("−10", () => addPages(i, -10), { kind: "quiet", label: "Минус 10 страниц", disabled: !b.pages }), btn("+10 стр.", () => addPages(i, 10), { kind: "outline" })));
+  });
+  return h("div", { class: "view" }, head("Книги", "Знания — самая ценная инвестиция"), card("", form), h("div", { class: "grid" }, list.length ? list : empty("book", "Книг пока нет")));
+}
+
 /* ================================================================ balance */
 const ZONES = [["Здоровье", "health", "#EF4444"], ["Карьера", "career", "#3B82F6"], ["Любовь", "love", "#EC4899"], ["Семья", "family", "#A855F7"],
   ["Друзья", "friends", "#F97316"], ["Финансы", "money", "#22C55E"], ["Рост", "growth", "#14B8A6"], ["Отдых", "fun", "#F59E0B"]];
@@ -1026,6 +1086,7 @@ function checkAlarms() {
     const key = `${today}|task|${t.reminder}|${t.text}`;
     if (t.reminder === hm && !fired.has(key)) { fired.add(key); notify("Напоминание", t.text); }
   }
+  libraryReminder(hm, today, fired);
   for (const k of fired) if (!k.startsWith(today)) fired.delete(k);
 }
 

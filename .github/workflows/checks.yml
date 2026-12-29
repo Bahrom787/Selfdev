@@ -9,7 +9,8 @@ permissions:
   contents: read
 
 jobs:
-  check:
+  rules:
+    name: Data rules and the desktop app
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -21,17 +22,38 @@ jobs:
         with:
           node-version: lts/*
       - name: Check web scripts
+        run: for f in web/*.js tests/*.js scripts/*.js; do node --check "$f"; done
+      - name: Library rules
         run: |
-          node --check web/app.js
-          node --check web/transfer.js
-          node --check web/sw.js
+          node tests/library_core.test.js
+          python tests/test_library.py
       - name: Transfer files, web and desktop alike
         run: node tests/transfer.test.js
       - name: Install Flet
         run: pip install -r requirements.txt "flet[cli,web]==0.86.5"
       - name: Smoke test
         run: python smoke_test.py
-      - name: Web app in Chrome
-        run: |
-          npm install --no-save --no-package-lock playwright-core@1.66.1
-          node tests/web_transfer.js
+
+  browser:
+    name: Web app in Chrome
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [web_transfer, web_library]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+      - run: npm install --no-save --no-package-lock playwright-core@1.66.1
+      - run: SHOTS=shots node tests/${{ matrix.test }}.js
+      - name: Keep the screens
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens-${{ matrix.test }}
+          path: shots
+          if-no-files-found: ignore
+          retention-days: 14
