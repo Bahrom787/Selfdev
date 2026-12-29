@@ -295,6 +295,7 @@ def openlibrary_url(query="", page=1, category=None, languages=(), sort=None):
     codes = [_TO_MARC[l] for l in languages if l in _TO_MARC][:4]
     if not parts:
         return None
+    parts.append(f"ebook_access:public first_publish_year:[1000 TO {date.today().year - 96}]")  # the rest is loans
     if codes:
         parts.append("(" + " OR ".join(f"language:{c}" for c in codes) + ")")
     params = {"q": " ".join(parts), "page": max(1, int(page)), "limit": PAGE_SIZE, "fields": OL_FIELDS}
@@ -416,6 +417,8 @@ def wiki_record(site, lang, title, **extra):
     match = re.match(r"^(.*?)\s*\(([^()0-9]{3,60})\)$", title) if site == "wikisource" else None
     if match:
         shown, authors = match.group(1), [match.group(2)]
+    else:
+        shown = re.sub(r"\s*\(\d{4}\b[^()]*\)$", "", title)  # "(1892, US)" names an edition
     url = f"https://{lang}.{WIKI[site]['host']}/wiki/" + urllib.parse.quote(title.replace(" ", "_"))
     formats = {"html": wiki_parse_url(site, lang, title)}
     if site == "wikisource":
@@ -543,12 +546,11 @@ STARTER = [
     ("wikisource", "ru", "Смерть Ивана Ильича (Толстой)", "Лев Толстой", ["classics", "fiction", "philosophy"], 1886),
     ("wikisource", "en", "The Art of War (Sun)", "Sun Tzu", ["philosophy", "history"], 1910),
     ("wikisource", "en", "The Time Machine (Heinemann text)", "H. G. Wells", ["scifi", "fiction"], 1895),
-    ("wikisource", "en", "The Adventures of Sherlock Holmes", "Arthur Conan Doyle", ["detective", "fiction"], 1892),
-    ("wikisource", "en", "Autobiography of Benjamin Franklin", "Benjamin Franklin", ["biography", "self_dev"], 1791),
+    ("wikisource", "en", "The Adventures of Sherlock Holmes (1892, US)", "Arthur Conan Doyle", ["detective", "fiction"], 1892),
+    ("wikisource", "en", "The Autobiography of Benjamin Franklin", "Benjamin Franklin", ["biography", "self_dev"], 1791),
     ("wikisource", "en", "As a Man Thinketh", "James Allen", ["self_dev", "philosophy"], 1903),
     ("wikibooks", "ru", "Python", "Авторы Викиучебника", ["programming", "education"], None),
     ("wikibooks", "ru", "Реализации алгоритмов", "Авторы Викиучебника", ["programming", "education"], None),
-    ("wikibooks", "ru", "Шахматы", "Авторы Викиучебника", ["education"], None),
     ("wikibooks", "en", "Non-Programmer's Tutorial for Python 3", "Wikibooks contributors",
      ["programming", "education"], None),
     ("wikibooks", "en", "Study Skills", "Wikibooks contributors", ["self_dev", "education", "productivity"], None),

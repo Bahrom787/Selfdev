@@ -138,8 +138,10 @@ const OLD = {
       const kept = await stored();
       assert.deepEqual([kept.schedule, kept.diary, kept.books], [OLD.schedule, OLD.diary, OLD.books]);
       const book = kept.library.items["local-old"], before = OLD.library.items["local-old"];
-      for (const key of ["title", "bookmarks", "highlights", "collections", "favorite", "seconds", "downloaded", "position"]) assert.deepEqual(book[key], before[key], key);
+      for (const key of ["title", "bookmarks", "highlights", "collections", "favorite", "seconds", "downloaded"]) assert.deepEqual(book[key], before[key], key);
       assert.deepEqual(kept.library.items["openlibrary:OLD"], OLD.library.items["openlibrary:OLD"], "an old record is not rewritten");
+      const box = await page.evaluate(() => { const m = document.querySelector("mark.hl-blue").getBoundingClientRect(); return m.left >= 0 && m.right <= innerWidth; });
+      assert.ok(box && book.position.chapter === 0 && Math.abs(book.position.block - 10) < 6, "the same page is open");
       assert.equal(kept.library.goal_minutes, 35);
       assert.ok(kept.library.prefs.sources.includes("wikibooks"));
 

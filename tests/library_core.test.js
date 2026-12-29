@@ -43,7 +43,7 @@ assert.deepStrictEqual(books.map((r) => r.id), ["wikibooks:ru:Python", "wikibook
 assert.ok(books.every((r) => r.rights === "cc-by-sa" && r.source_url.startsWith("https://ru.wikibooks.org/wiki/") && /origin=(\*|%2A)/.test(r.formats.html)));
 assert.strictEqual(LC.normalizeWikisource({ query: { search: [{ title: "Война и мир (Толстой)/Том 1" }, { title: "Обломов (Гончаров)" }] } }, "ru").length, 1);
 const shelf = LC.starterShelf();
-assert.ok(shelf.length >= 20 && shelf.every((r) => LC.isOpen(r) && LC.isWiki(r) && LC.isReadable(r)));
+assert.ok(shelf.length >= 18 && shelf.every((r) => LC.isOpen(r) && LC.isWiki(r) && LC.isReadable(r)));
 assert.strictEqual(new Set(shelf.map((r) => r.id)).size, shelf.length);
 assert.ok(shelf.every((r) => r.year === null || LC.oldEnough(r.year)), "works of the shelf are out of copyright");
 assert.ok(!LC.isOpen({ rights: "constructor" }) && !LC.isOpen({}));

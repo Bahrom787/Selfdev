@@ -12,8 +12,8 @@ async function get(url) {
   for (let attempt = 1; ; attempt++) {
     try {
       const res = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(30000) });
-      if ((res.status === 429 || res.status >= 500) && attempt < 3) { await sleep(5000 * attempt); continue; }
-      return { status: res.status, cors: res.headers.get("access-control-allow-origin"), body: await res.text(), ms: Date.now() - started };
+      if ((res.status === 429 || res.status >= 500) && attempt < 3) { await sleep(1000 * Math.min(30, Number(res.headers.get("retry-after")) || 5 * attempt)); continue; }
+      return { status: res.status, cors: res.headers.get("access-control-allow-origin"), retry: res.headers.get("retry-after"), exposed: res.headers.get("access-control-expose-headers"), body: await res.text(), ms: Date.now() - started };
     } catch (e) {
       if (attempt >= 3) return { status: 0, error: `${e.name}: ${e.cause?.code || e.message}`, body: "", ms: Date.now() - started };
       await sleep(3000 * attempt);
@@ -39,10 +39,16 @@ const textOf = (html) => html.replace(/<style[\s\S]*?<\/style>|<[^>]*>/g, " ").r
         if (answer.cors !== "*") bad.push(`${book.id}: no CORS`);
         if (length < 6000 && !chapters) { bad.push(`${book.id}: almost empty`); line += ` ALMOST EMPTY: ${textOf(html).slice(0, 300)} | links: ${json.parse.links.filter((l) => l.ns === 0).map((l) => l.title).slice(0, 12).join("; ")}`; }
       }
-    } else line = `no answer: ${answer.status || answer.error}`;
+    } else line = `no answer: ${answer.status || answer.error}, retry-after ${answer.retry}, exposed ${answer.exposed}`;
     console.log(`  ${book.id}: ${line}`);
-    await sleep(300);
+    await sleep(1200);
   }
+  // TEMPORARY: candidates
+  for (const [site, lang, q] of [["wikibooks", "ru", "шахматы"], ["wikibooks", "ru", "английский язык"], ["wikibooks", "ru", "Linux"], ["wikibooks", "ru", "алгебра"], ["wikibooks", "ru", "история"], ["wikisource", "ru", "Марк Аврелий наедине с собой"], ["wikisource", "ru", "Сенека письма к Луцилию"], ["wikisource", "uz", "roman"], ["wikibooks", "uz", "dastur"]]) {
+    const a = await get(LC.wikiSearchUrl(site, lang, q)); let t = a.status; try { t = JSON.parse(a.body).query.search.map((x) => `${x.title} (${x.wordcount})`).join("; "); } catch (_) {}
+    console.log(`  ? ${site} ${lang} ${q}: ${t}`); await sleep(1200);
+  }
+  { const a = await get(LC.wikiRecord("wikisource", "ru", "Человек в футляре (Чехов)").formats.epub); console.log(`  ? ws-export: ${a.status || a.error}, CORS ${a.cors}, ${a.body.length} chars, ${a.ms} ms`); }
   console.log("Sources");
   const urls = [
     ["Gutendex list", LC.gutendexUrl("", 1, null, ["ru", "en"], "")],

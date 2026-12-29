@@ -217,6 +217,7 @@
     if (CAT[category]) parts.push(CAT[category].openlibrary);
     if (!parts.length) return null;
     const codes = languages.filter((l) => TO_MARC[l]).map((l) => TO_MARC[l]).slice(0, 4);
+    parts.push(`ebook_access:public first_publish_year:[1000 TO ${new Date().getFullYear() - 96}]`); // most of the catalog there is loans
     if (codes.length) parts.push("(" + codes.map((c) => `language:${c}`).join(" OR ") + ")");
     return "https://openlibrary.org/search.json?" + qs({ q: parts.join(" "), page: Math.max(1, page | 0), limit: PAGE_SIZE, fields: OL_FIELDS, sort: sort === "new" ? "new" : null });
   }
@@ -293,7 +294,7 @@
   function wikiRecord(site, lang, title, extra = {}) {
     let shown = title, authors = [];
     const m = site === "wikisource" && title.match(/^(.*?)\s*\(([^()0-9]{3,60})\)$/);
-    if (m) { shown = m[1]; authors = [m[2]]; }
+    if (m) { shown = m[1]; authors = [m[2]]; } else shown = title.replace(/\s*\(\d{4}\b[^()]*\)$/, ""); // "(1892, US)" names an edition
     const url = wikiPage(site, lang, title);
     return record({ id: `${site}:${lang}:${title}`, title: shown, authors, lang, source: site, source_url: url, access: "full", rights: WIKI[site].rights,
       formats: wikiFormats(site, lang, title), read_url: url, ...extra });
@@ -334,12 +335,11 @@
     ["wikisource", "ru", "Смерть Ивана Ильича (Толстой)", "Лев Толстой", ["classics", "fiction", "philosophy"], 1886],
     ["wikisource", "en", "The Art of War (Sun)", "Sun Tzu", ["philosophy", "history"], 1910],
     ["wikisource", "en", "The Time Machine (Heinemann text)", "H. G. Wells", ["scifi", "fiction"], 1895],
-    ["wikisource", "en", "The Adventures of Sherlock Holmes", "Arthur Conan Doyle", ["detective", "fiction"], 1892],
-    ["wikisource", "en", "Autobiography of Benjamin Franklin", "Benjamin Franklin", ["biography", "self_dev"], 1791],
+    ["wikisource", "en", "The Adventures of Sherlock Holmes (1892, US)", "Arthur Conan Doyle", ["detective", "fiction"], 1892],
+    ["wikisource", "en", "The Autobiography of Benjamin Franklin", "Benjamin Franklin", ["biography", "self_dev"], 1791],
     ["wikisource", "en", "As a Man Thinketh", "James Allen", ["self_dev", "philosophy"], 1903],
     ["wikibooks", "ru", "Python", "Авторы Викиучебника", ["programming", "education"], null],
     ["wikibooks", "ru", "Реализации алгоритмов", "Авторы Викиучебника", ["programming", "education"], null],
-    ["wikibooks", "ru", "Шахматы", "Авторы Викиучебника", ["education"], null],
     ["wikibooks", "en", "Non-Programmer's Tutorial for Python 3", "Wikibooks contributors", ["programming", "education"], null],
     ["wikibooks", "en", "Study Skills", "Wikibooks contributors", ["self_dev", "education", "productivity"], null],
     ["wikibooks", "en", "Russian", "Wikibooks contributors", ["languages", "education"], null],
