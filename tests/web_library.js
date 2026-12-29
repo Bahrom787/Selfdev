@@ -169,7 +169,7 @@ const OLD = {
       await tab("Конспекты");
       await shot("conspects");
       await page.locator(".conspect-row").click();
-      await page.getByLabel("Текст конспекта").fill("Мой вывод: янтарь светится изнутри.");
+      await page.locator(".conspect").getByLabel("Текст конспекта").fill("Мой вывод: янтарь светится изнутри.");
       await page.getByText("Сохранено", { exact: true }).waitFor();
       await shot("conspect-editor");
       await page.reload();
