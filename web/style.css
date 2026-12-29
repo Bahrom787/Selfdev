@@ -462,7 +462,8 @@ button.item.toc-link { flex-direction: row; align-items: center; gap: 10px; widt
 .conspect-text { min-height: 52dvh; line-height: 1.6; }
 .conspect-text.in-dialog { min-height: 40dvh; }
 .ai-turn { padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; }
-.ai-ask { min-height: 64px; }
+textarea.ai-ask { min-height: 64px; }
+.pill-btn:disabled { opacity: .45; cursor: default; }
 .ai-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
 .bad-text { color: var(--error); }
 .found { background: color-mix(in srgb, #EAB308 38%, transparent); border-radius: 3px; padding: 0 1px; }
