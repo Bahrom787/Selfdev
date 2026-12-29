@@ -481,9 +481,9 @@
       lib.version = LIBRARY_VERSION;
     }
     fill(lib, LIBRARY_DEFAULT);
-    lib.conspects = lib.conspects.filter((c) => isObj(c) && typeof c.id === "string" && typeof c.text === "string");
+    if (!lib.conspects.every((c) => isObj(c) && typeof c.id === "string" && typeof c.text === "string")) lib.conspects = lib.conspects.filter((c) => isObj(c) && typeof c.id === "string" && typeof c.text === "string");
     if (!(lib.book_of_day === null || isObj(lib.book_of_day))) lib.book_of_day = null;
-    lib.collections = lib.collections.filter((c) => isObj(c) && typeof c.id === "string");
+    if (!lib.collections.every((c) => isObj(c) && typeof c.id === "string")) lib.collections = lib.collections.filter((c) => isObj(c) && typeof c.id === "string");
     const p = lib.prefs;
     for (const k of ["categories", "languages", "sources"]) if (!Array.isArray(p[k])) p[k] = copy(LIBRARY_DEFAULT.prefs[k]);
     if (!["adult", "teen", "kids"].includes(p.age)) p.age = "adult";
