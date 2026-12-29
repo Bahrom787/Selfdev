@@ -538,7 +538,7 @@ def check_library():
     from datetime import date, timedelta
 
     from library import catalog, categories, files, formats, reading, recommend
-    from pages import library as library_page, reader as reader_page
+    from pages import library as library_page, library_notes, reader as reader_page
     import pages.achievments as achievments
 
     # --- normalization
@@ -849,7 +849,7 @@ def check_library():
     # --- LibraryPage and the reader with patched storage and a stubbed network
     saved = deepcopy(SAMPLE)
     SAMPLE["library"] = deepcopy(storage.LIBRARY_DEFAULT)
-    patch_storage(library_page, reader_page)
+    patch_storage(library_page, library_notes, reader_page)
     old_json, old_text, old_download = catalog.fetch_json, catalog.fetch_text, files.download
     catalog.fetch_json, catalog.fetch_text = lib_fake_json, lambda url, **kw: LIB_STANDARD_EBOOKS
     downloads = []
