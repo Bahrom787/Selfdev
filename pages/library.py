@@ -1,8 +1,9 @@
-"""«Книги»: the e-library of SelfDev (desktop and mobile, Flet).
+"""«Библиотека»: the e-library of SelfDev (desktop and mobile, Flet).
 
 Tabs: «Обзор» (continue reading, goal, book of the day, recommendations),
 «Каталог» (search across six free sources), «Моя полка» (shelves, files,
-notes, collections, history, the old manual list) and «Статистика»
+collections, history, the old manual list), «Конспекты» and «Поиск»
+(pages/library_notes.py) and «Статистика»
 (time, goal, streak, calendar, reminder and interests). Network and file work
 runs in worker threads so the window never freezes.
 """
@@ -28,14 +29,16 @@ from pages.library_ui import (
     authors_text, book_card, book_row, close_dialog, cover, launch, open_with_system, page_of,
     pill, rights_badge, run_bg, shelf_strip, show_dialog, skeleton_card, toast,
 )
+from pages.library_notes import LibraryNotes
 from pages.reader import ReaderView
 from storage import load, save
 
 TABS = [("overview", "Обзор", ft.Icons.AUTO_AWESOME_OUTLINED), ("catalog", "Каталог", ft.Icons.TRAVEL_EXPLORE),
-        ("shelf", "Моя полка", ft.Icons.SHELVES), ("stats", "Статистика", ft.Icons.INSIGHTS)]
+        ("shelf", "Моя полка", ft.Icons.SHELVES), ("conspects", "Конспекты", ft.Icons.EDIT_NOTE),
+        ("search", "Поиск", ft.Icons.SEARCH), ("stats", "Статистика", ft.Icons.INSIGHTS)]
 SHELF_SECTIONS = [
     ("continue", "Продолжить чтение"), ("reading", "Читаю сейчас"), ("want", "Хочу прочитать"),
-    ("read", "Прочитанные"), ("favorites", "Избранное"), ("downloaded", "Скачанные"), ("notes", "Мои заметки"),
+    ("read", "Прочитанные"), ("favorites", "Избранное"), ("downloaded", "Скачанные"),
     ("collections", "Мои коллекции"), ("history", "История чтения"), ("nofile", "Без файла"),
 ]
 AGES = {"adult": "Взрослый", "teen": "Подросток", "kids": "Детский"}
@@ -49,7 +52,7 @@ def _pypdf_available():
         return False
 
 
-class LibraryPage(ft.Column):
+class LibraryPage(LibraryNotes, ft.Column):
     def __init__(self, on_immersive=None, on_reminder=None, use_desktop_notifications=False):
         super().__init__(expand=True, spacing=0)
         self.on_immersive = on_immersive
@@ -64,6 +67,7 @@ class LibraryPage(ft.Column):
         self.overview = {"loaded": False, "loading": False, "interest": [],
                          "interest_cat": None, "recommended": [], "book_of_day": None, "errors": {}}
         self.books_page = BooksPage()
+        self.init_notes()
 
         # Catalog state survives tab switches.
         data = load()
@@ -111,6 +115,7 @@ class LibraryPage(ft.Column):
             self.show_tab(self.tab)
 
     def on_leave(self):
+        self.save_conspect()
         if self.reader is not None:
             self.reader.set_visible(False)
 
@@ -123,23 +128,30 @@ class LibraryPage(ft.Column):
         self.busy_text.value = text or ""
         ui.update_if_mounted(self.busy)
 
+    def pick_tab(self, tab):
+        self.leave_conspect()
+        self.conspect_id = None  # a press on the tab opens the list, not the last conspect
+        self.show_tab(tab)
+
     def show_tab(self, tab):
+        self.leave_conspect()
         self.tab = tab
-        self.tab_row.controls = [pill(label, tab == key, lambda e, k=key: self.show_tab(k), icon)
+        self.tab_row.controls = [pill(label, tab == key, lambda e, k=key: self.pick_tab(k), icon)
                                  for key, label, icon in TABS]
-        builder = {"overview": self.build_overview, "catalog": self.build_catalog,
-                   "shelf": self.build_shelf, "stats": self.build_stats}[tab]
-        self.body.content = builder()
+        self.body.content = self._builder(tab)()
         ui.update_if_mounted(self)
         if tab == "catalog" and not self.cat_loaded and not self.cat_loading and self.mounted():
             self.run_search()
         if tab == "overview" and not self.overview["loaded"] and not self.overview["loading"] and self.mounted():
             self.load_overview(auto=True)
 
+    def _builder(self, tab):
+        return {"overview": self.build_overview, "catalog": self.build_catalog, "shelf": self.build_shelf,
+                "conspects": self.build_conspects, "search": self.build_search, "stats": self.build_stats}[tab]
+
     def _rebuild(self):
         if self.reader is None:
-            self.body.content = {"overview": self.build_overview, "catalog": self.build_catalog,
-                                 "shelf": self.build_shelf, "stats": self.build_stats}[self.tab]()
+            self.body.content = self._builder(self.tab)()
             ui.update_if_mounted(self.body)
 
     # ------------------------------------------------------------- overview
@@ -765,6 +777,7 @@ class LibraryPage(ft.Column):
 
     def read(self, rec):
         """Open a book in the reader (downloading it first when needed)."""
+        self.save_conspect()
         if self.reader is not None:
             return
         data = load()
@@ -990,83 +1003,90 @@ class LibraryPage(ft.Column):
                     ft.Icons.DELETE_OUTLINE, "Удалить файл", lambda e, i=item["id"]: self.delete_file(i), danger=True),
                     subtitle=f"{authors_text(item)} · {(info.get('format') or '').upper()} · {files.human_size(size)}"))
             return rows
-        if key == "notes":
-            notes = reading.all_notes(data)
-            if not notes:
-                return [ui.empty_state(ft.Icons.STICKY_NOTE_2_OUTLINED,
-                                       "Заметки и выделения из читалки собираются здесь.")]
-            rows = []
-            for item, mark, kind in notes[:300]:
-                text = mark.get("text", "")
-                if kind == "highlights" and mark.get("note"):
-                    text += f"\n✎ {mark['note']}"
-                rows.append(ui.card(ft.Row([
-                    ft.Icon(ft.Icons.STICKY_NOTE_2_OUTLINED if kind == "notes" else ft.Icons.BORDER_COLOR_OUTLINED,
-                            color=ui.PRIMARY),
-                    ft.Column([ft.Text(text, size=14, max_lines=6, overflow=ft.TextOverflow.ELLIPSIS, selectable=True),
-                               ui.muted(f"{item['title']} · {mark.get('created', '')[:10]}", 12)], spacing=4,
-                              expand=True),
-                    ui.icon_button(ft.Icons.OPEN_IN_NEW, "Открыть в книге",
-                                   lambda e, i=item, m=mark: self.open_at(i, m)),
-                    ui.icon_button(ft.Icons.DELETE_OUTLINE, "Удалить",
-                                   lambda e, i=item, m=mark, k=kind: self.delete_mark(i["id"], k, m["id"]),
-                                   danger=True),
-                ], vertical_alignment=ft.CrossAxisAlignment.START), padding=12))
-            return rows
         if key == "collections":
-            name = ui.field("Новая коллекция", hint_text="Например, «Стоики»", expand=True)
-
-            def create(e=None):
-                try:
-                    self.create_collection(name.value)
-                except ValueError as error:
-                    name.error = str(error)
-                    ui.update_if_mounted(name)
-                    return
-                self._rebuild()
-
-            name.on_submit = create
-            rows = [ft.Row([name, ui.primary_button("Создать", create, ft.Icons.ADD)],
-                           vertical_alignment=ft.CrossAxisAlignment.START)]
-            collections = reading.lib(data)["collections"]
-            if not collections:
-                rows.append(ui.empty_state(ft.Icons.COLLECTIONS_BOOKMARK_OUTLINED,
-                                           "Собирайте книги в свои подборки: создайте коллекцию и добавляйте "
-                                           "в неё книги из карточки книги."))
-            for c in collections:
-                books = reading.collection_items(data, c["id"])
-                rows.append(ui.card(ft.Column([
-                    ft.Row([ft.Icon(ft.Icons.COLLECTIONS_BOOKMARK_OUTLINED, color=ui.PRIMARY),
-                            ft.Text(c["name"], size=16, weight=ft.FontWeight.W_700, expand=True),
-                            ui.chip(f"{len(books)}", ui.MUTED),
-                            ui.icon_button(ft.Icons.EDIT_OUTLINED, "Переименовать",
-                                           lambda e, c=c: self.ask_collection_name(collection=c)),
-                            ui.icon_button(ft.Icons.DELETE_OUTLINE, "Удалить коллекцию",
-                                           lambda e, cid=c["id"]: self.delete_collection(cid), danger=True)],
-                           vertical_alignment=ft.CrossAxisAlignment.CENTER),
-                    shelf_strip(books, self.open_book, height=236) if books
-                    else ui.muted("Пока пусто: добавьте книгу через её карточку → «В коллекцию».", 12),
-                ], spacing=10), padding=14))
-            return rows
+            return self._collections_rows(data)
         if key == "history":
-            sessions = reading.lib(data)["sessions"]
-            items = reading.lib(data)["items"]
-            if not sessions:
-                return [ui.empty_state(ft.Icons.HISTORY, "История появится после первой сессии чтения.")]
-            rows = []
-            for s in sessions[:150]:
-                item = items.get(s.get("book")) or {}
-                start = str(s.get("start", ""))
-                rows.append(ft.Container(ft.Row([
-                    ft.Text(f"{start[:10]} {start[11:16]}", size=12, color=ui.MUTED, width=110),
-                    ft.Text(item.get("title") or s.get("book", ""), size=14, expand=True, max_lines=1,
-                            overflow=ft.TextOverflow.ELLIPSIS),
-                    ft.Text(reading.format_duration(s.get("seconds")) if int(s.get("seconds") or 0) >= 60
-                            else f"{int(s.get('seconds') or 0)} с", size=13, weight=ft.FontWeight.W_600),
-                ], spacing=10), padding=ft.Padding(12, 10, 12, 10), border_radius=12,
-                    border=ft.Border.all(1, ui.OUTLINE)))
-            return rows
+            return self._history_rows(data)
         return []
+
+    def _notes_rows(self, data):
+        notes = reading.all_notes(data)
+        if not notes:
+            return [ui.empty_state(ft.Icons.STICKY_NOTE_2_OUTLINED,
+                                   "Заметки и выделения из читалки собираются здесь.")]
+        rows = []
+        for item, mark, kind in notes[:300]:
+            text = mark.get("text", "")
+            if kind == "highlights" and mark.get("note"):
+                text += f"\n✎ {mark['note']}"
+            rows.append(ui.card(ft.Row([
+                ft.Icon(ft.Icons.STICKY_NOTE_2_OUTLINED if kind == "notes" else ft.Icons.BORDER_COLOR_OUTLINED,
+                        color=ui.PRIMARY),
+                ft.Column([ft.Text(text, size=14, max_lines=6, overflow=ft.TextOverflow.ELLIPSIS, selectable=True),
+                           ui.muted(f"{item['title']} · {mark.get('created', '')[:10]}", 12)], spacing=4,
+                          expand=True),
+                ui.icon_button(ft.Icons.OPEN_IN_NEW, "Открыть в книге",
+                               lambda e, i=item, m=mark: self.open_at(i, m)),
+                ui.icon_button(ft.Icons.DELETE_OUTLINE, "Удалить",
+                               lambda e, i=item, m=mark, k=kind: self.delete_mark(i["id"], k, m["id"]),
+                               danger=True),
+            ], vertical_alignment=ft.CrossAxisAlignment.START), padding=12))
+        return rows
+
+    def _collections_rows(self, data):
+        name = ui.field("Новая коллекция", hint_text="Например, «Стоики»", expand=True)
+
+        def create(e=None):
+            try:
+                self.create_collection(name.value)
+            except ValueError as error:
+                name.error = str(error)
+                ui.update_if_mounted(name)
+                return
+            self._rebuild()
+
+        name.on_submit = create
+        rows = [ft.Row([name, ui.primary_button("Создать", create, ft.Icons.ADD)],
+                       vertical_alignment=ft.CrossAxisAlignment.START)]
+        collections = reading.lib(data)["collections"]
+        if not collections:
+            rows.append(ui.empty_state(ft.Icons.COLLECTIONS_BOOKMARK_OUTLINED,
+                                       "Собирайте книги в свои подборки: создайте коллекцию и добавляйте "
+                                       "в неё книги из карточки книги."))
+        for c in collections:
+            books = reading.collection_items(data, c["id"])
+            rows.append(ui.card(ft.Column([
+                ft.Row([ft.Icon(ft.Icons.COLLECTIONS_BOOKMARK_OUTLINED, color=ui.PRIMARY),
+                        ft.Text(c["name"], size=16, weight=ft.FontWeight.W_700, expand=True),
+                        ui.chip(f"{len(books)}", ui.MUTED),
+                        ui.icon_button(ft.Icons.EDIT_OUTLINED, "Переименовать",
+                                       lambda e, c=c: self.ask_collection_name(collection=c)),
+                        ui.icon_button(ft.Icons.DELETE_OUTLINE, "Удалить коллекцию",
+                                       lambda e, cid=c["id"]: self.delete_collection(cid), danger=True)],
+                       vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                shelf_strip(books, self.open_book, height=236) if books
+                else ui.muted("Пока пусто: добавьте книгу через её карточку → «В коллекцию».", 12),
+            ], spacing=10), padding=14))
+        return rows
+
+    def _history_rows(self, data):
+        sessions = reading.lib(data)["sessions"]
+        items = reading.lib(data)["items"]
+        if not sessions:
+            return [ui.empty_state(ft.Icons.HISTORY, "История появится после первой сессии чтения.")]
+        rows = []
+        for s in sessions[:150]:
+            item = items.get(s.get("book")) or {}
+            start = str(s.get("start", ""))
+            rows.append(ft.Container(ft.Row([
+                ft.Text(f"{start[:10]} {start[11:16]}", size=12, color=ui.MUTED, width=110),
+                ft.Text(item.get("title") or s.get("book", ""), size=14, expand=True, max_lines=1,
+                        overflow=ft.TextOverflow.ELLIPSIS),
+                ft.Text(reading.format_duration(s.get("seconds")) if int(s.get("seconds") or 0) >= 60
+                        else f"{int(s.get('seconds') or 0)} с", size=13, weight=ft.FontWeight.W_600),
+            ], spacing=10), padding=ft.Padding(12, 10, 12, 10), border_radius=12,
+                border=ft.Border.all(1, ui.OUTLINE)))
+        return rows
 
     def open_at(self, item, mark):
         data = load()

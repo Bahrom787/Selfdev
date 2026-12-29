@@ -54,6 +54,7 @@ function answer(url) {
   if (u.host === "openlibrary.org") return { numFound: 1, docs: [{ key: "/works/OL1W", title: "Книга только на время", ebook_access: "borrowable", ia: ["x"], first_publish_year: 1999, language: ["rus"] }] };
   if (u.host === "www.googleapis.com") return { totalItems: 1, items: [{ id: "g1", volumeInfo: { title: "Книга с отрывком", language: "ru" }, accessInfo: { viewability: "PARTIAL", publicDomain: false } }] };
   if (q.get("action") === "parse") return WIKI_TEXT[q.get("page")] ? { parse: { title: q.get("page"), text: WIKI_TEXT[q.get("page")], links: [] } } : { error: { code: "missingtitle" } };
+  if (u.host.startsWith("en.")) return { query: { search: [] } };
   if (/wikibooks/.test(u.host)) return { query: { search: [{ title: "Python/Циклы", wordcount: 900 }] } };
   if (/wikisource/.test(u.host)) return { query: { search: [{ title: "Обломов (Гончаров)", snippet: "Роман", wordcount: 90000 }] } };
   return null;
@@ -102,7 +103,12 @@ const OLD = {
       const tab = async (text) => { await page.getByRole("tab", { name: text, exact: true }).click(); };
       let shots = 0;
       const shot = async (what, full = true) => {
-        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name}, ${what}: wider than the screen`);
+        const wide = await page.evaluate(() => {
+          const over = (box, right) => Array.from(box.querySelectorAll("*")).filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.right > right + 1 && !e.closest(".shelf-row, .seg, .chips-scroll, .r-viewport, .toasts, .drawer"); }).slice(0, 4).map((e) => `${e.tagName}.${e.className} ${Math.round(e.getBoundingClientRect().right)}`);
+          const d = document.querySelector("dialog[open]");
+          return [...(document.documentElement.scrollWidth > innerWidth ? [`page ${document.documentElement.scrollWidth}`, ...over(document.body, innerWidth)] : []), ...(d ? over(d, Math.min(innerWidth, d.getBoundingClientRect().right)) : [])];
+        });
+        assert.deepEqual(wide, [], `${name}, ${what}: wider than the screen`);
         if (SHOTS) { await page.waitForTimeout(350); const file = `${name}-${String(++shots).padStart(2, "0")}-${what}`; await page.screenshot({ path: join(SHOTS, `${file}.png`), fullPage: full });
           if (process.env.SHOTS_LOG) for (const part of (await page.screenshot({ type: "jpeg", quality: 55, scale: "css", fullPage: full })).toString("base64").match(/.{1,4000}/g)) console.log(`SHOT ${file} ${part}`); }
       };
