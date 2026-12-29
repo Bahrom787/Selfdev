@@ -577,13 +577,16 @@ function libHome() {
   async function loadRow(key) {
     const [box, run] = rowsDef[key];
     pending.add(key);
+    if (box.nextElementSibling) box.nextElementSibling.remove();
     box.replaceChildren(...skeletonCards(6, true));
     if (!pool0()) { dayBox.replaceChildren(h("div", { class: "skeleton-line" })); recBox.replaceChildren(...skeletonCards(6, true)); }
     try {
       const r = await withDeadline(run(), 20000);
-      if (r.failedAll || (!r.items.length && r.errors.length)) throw new LibError(r.errors.length > 1 ? "Источники сейчас не ответили. Проверь интернет или попробуй ещё раз." : r.errors[0] || "Источник не ответил");
+      if (!r.items.length && r.errors.length) throw new LibError(r.errors.length > 1 ? "Источники сейчас не ответили. Проверь интернет или попробуй ещё раз." : r.errors[0] || "Источник не ответил");
       results[key] = r.items;
       fill(box, r.items.slice(0, 15), "Пока пусто");
+      // No network: the built-in shelf is shown, and it is said why there is nothing else.
+      if (r.failedAll) box.after(retryNote("Источники сейчас не ответили, показаны встроенные книги.", () => loadRow(key)));
       if (key === "interest") lateGutenberg();
     } catch (e) {
       results[key] = null;

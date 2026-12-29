@@ -39,6 +39,7 @@ const FROZEN = ["tasks", "calendar", "goals", "habits", "sleep", "diary", "mood"
         await page.evaluate((hash) => { location.hash = hash; }, `#/${id}`);
         await page.waitForFunction((hash) => document.querySelector('[aria-current="page"]') && location.hash === hash, `#/${id}`);
         await page.locator(".view").first().waitFor();
+        if (id === "books") await page.getByText("показаны встроенные книги").waitFor(); // no source answers: the built-in shelf is there
         if (id === "books") await page.waitForFunction(() => JSON.parse(localStorage.getItem("selfdev.data")).library?.book_of_day); // picked once a day, a moment after the shelf appears
         assert.equal(await page.locator(".frozen-note").count(), FROZEN.includes(id) ? 1 : 0, `${id}: note`);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${id}: wider than ${viewport.width}px`);
