@@ -84,6 +84,7 @@ const OLD = {
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const url = `http://127.0.0.1:${server.address().port}/`;
+  const layout = []; // screens that do not fit; reported together at the end
   const browser = await chromium.launch({ channel: process.env.PW_CHANNEL || "chrome" });
   try {
     for (const [name, viewport, extra] of [["phone", { width: 360, height: 740 }, { isMobile: true, hasTouch: true, deviceScaleFactor: 2 }], ["computer", { width: 1366, height: 768 }, {}]]) {
@@ -106,9 +107,10 @@ const OLD = {
         const wide = await page.evaluate(() => {
           const over = (box, right) => Array.from(box.querySelectorAll("*")).filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.right > right + 1 && !e.closest(".shelf-row, .seg, .chips-scroll, .r-viewport, .toasts, .drawer"); }).slice(0, 4).map((e) => `${e.tagName}.${e.className} ${Math.round(e.getBoundingClientRect().right)}`);
           const d = document.querySelector("dialog[open]");
-          return [...(document.documentElement.scrollWidth > innerWidth ? [`page ${document.documentElement.scrollWidth}`, ...over(document.body, innerWidth)] : []), ...(d ? over(d, Math.min(innerWidth, d.getBoundingClientRect().right)) : [])];
+          return [...(document.documentElement.scrollWidth > innerWidth ? [`page ${document.documentElement.scrollWidth}`, ...over(document.body, innerWidth)] : []), ...(d ? over(d, d.getBoundingClientRect().right) : []),
+            ...(d && (d.getBoundingClientRect().right > innerWidth + 1 || d.getBoundingClientRect().bottom > innerHeight + 1) ? [`dialog ${JSON.stringify(d.getBoundingClientRect())} in ${innerWidth}x${innerHeight}, seen ${visualViewport.width}x${visualViewport.height}+${visualViewport.offsetLeft}+${visualViewport.offsetTop}`] : [])];
         });
-        assert.deepEqual(wide, [], `${name}, ${what}: wider than the screen`);
+        if (wide.length) layout.push(`${name}, ${what}: ${wide.join(" | ")}`);
         if (SHOTS) { await page.waitForTimeout(350); const file = `${name}-${String(++shots).padStart(2, "0")}-${what}`; await page.screenshot({ path: join(SHOTS, `${file}.png`), fullPage: full });
           if (process.env.SHOTS_LOG) for (const part of (await page.screenshot({ type: "jpeg", quality: 55, scale: "css", fullPage: full })).toString("base64").match(/.{1,4000}/g)) console.log(`SHOT ${file} ${part}`); }
       };
@@ -315,6 +317,7 @@ const OLD = {
       await context.close();
       console.log(`library on a ${name}: ok`);
     }
+    assert.deepEqual(layout, [], "every screen fits");
   } finally {
     await browser.close();
     server.close();
